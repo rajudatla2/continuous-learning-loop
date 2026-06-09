@@ -5,7 +5,7 @@ set -euo pipefail
 # Chain alongside existing hooks; do not replace them.
 #
 # Usage (human applies settings change):
-#   CLL_CONFIG=/path/to/Continous-learning/config/cll.yaml \
+#   CLL_CONFIG=/path/to/continuous-learning-loop/config/cll.yaml \
 #   CLL_STORY=STORY-123 \
 #   CLL_TASK="Implement feature" \
 #   ./hooks/claude_code/stop_capture.sh

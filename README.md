@@ -82,7 +82,7 @@ The ingester supports:
 ## Layout
 
 ```text
-Continous-learning/
+continuous-learning-loop/
 ├── cll/                  # Python package
 ├── config/cll.example.yaml
 ├── hooks/claude_code/    # optional hook enrichment

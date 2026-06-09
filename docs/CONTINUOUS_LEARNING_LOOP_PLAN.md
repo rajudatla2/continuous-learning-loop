@@ -475,7 +475,7 @@ A single drop-in folder (copy into a repo, or keep as a sibling repo). Python
 tooling, file-based stores, pluggable adapters.
 
 ```text
-Continous-learning/
+continuous-learning-loop/
 ├── README.md
 ├── pyproject.toml                 # tiny; stdlib-first, optional extras
 ├── cll/                           # the Python package
@@ -680,7 +680,7 @@ stop after any step and the loop still delivers value.
 
 | # | Step | Phase | Notes |
 |---|------|-------|-------|
-| 1 | Copy `Continous-learning/` and run `cll init` | — | `data/` gitignored by default (§17) |
+| 1 | Copy `continuous-learning-loop/` and run `cll init` | — | `data/` gitignored by default (§17) |
 | 2 | `cll seed` from existing lesson markdown sources | 1 | Imported as `status: approved` with `scope` + `triggers_on` |
 | 3 | Configure `orchestration_root` + `artifacts`; `cll ingest-packets --dry-run` | 1 | Validate field mapping on real packets before going live |
 | 4 | Add `retrieved-lessons.md` to story-packet seeding so every agent reads it alongside `story.md` | 2 | Single shared injection point (§11.0b, §18 framing) |
