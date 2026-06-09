@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from cll.config import load_config, repo_root, write_example_config
+from cll.store import ensure_data_dirs
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="cll", description="Continuous Learning Loop CLI")
+    parser.add_argument("--config", help="Path to config/cll.yaml")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    init_p = sub.add_parser("init", help="Create config/cll.yaml from example")
+    init_p.add_argument("--force", action="store_true")
+
+    seed_p = sub.add_parser("seed", help="Import lessons from markdown paths")
+    seed_p.add_argument("paths", nargs="+", help="Files or directories to seed")
+
+    ingest_p = sub.add_parser("ingest-packets", help="Ingest orchestration sprint packets")
+    ingest_p.add_argument("--dry-run", action="store_true")
+    ingest_p.add_argument("--force", action="store_true", help="Re-ingest even when packet files are unchanged")
+    ingest_p.add_argument("--sprint", help="Sprint directory name (e.g. sprint-42)")
+
+    retrieve_p = sub.add_parser("retrieve", help="Retrieve lessons and optionally write injection file")
+    retrieve_p.add_argument("--paths", nargs="*", default=[], help="Touched file paths")
+    retrieve_p.add_argument("--tags", nargs="*", default=[], help="Task tags")
+    retrieve_p.add_argument("--output", help="Write retrieved-lessons.md to this path")
+    retrieve_p.add_argument("--include-proposed", action="store_true")
+
+    reflect_p = sub.add_parser("reflect", help="Distill lessons from verdicts")
+    reflect_p.add_argument("--manual", action="store_true", help="Force manual distiller")
+    reflect_p.add_argument("--provider", choices=["manual", "claude"], help="Reflection backend override")
+    reflect_p.add_argument("--list-triage", action="store_true", help="List unknown failure_cause verdicts")
+
+    eval_p = sub.add_parser("eval-freeze", help="Freeze eval replay suite from verdict history")
+    eval_p.add_argument("suite")
+    eval_p.add_argument("--stories", nargs="+", required=True)
+
+    eval_run_p = sub.add_parser("eval-replay", help="Replay a frozen eval suite (structural baseline)")
+    eval_run_p.add_argument("suite")
+
+    triage_p = sub.add_parser("triage", help="Assign failure_cause to a held UAT verdict")
+    triage_p.add_argument("run_id")
+    triage_p.add_argument("story")
+    triage_p.add_argument("ac")
+    triage_p.add_argument(
+        "--cause",
+        required=True,
+        choices=sorted(
+            {
+                "missed_ac",
+                "ambiguous_ac",
+                "changed_requirement",
+                "qa_error",
+                "environment",
+                "regression",
+            }
+        ),
+    )
+
+    sub.add_parser("doctor", help="Validate config and data directories")
+
+    args = parser.parse_args(argv)
+    config = load_config(args.config)
+
+    if args.command == "init":
+        return cmd_init(force=args.force)
+    if args.command == "seed":
+        return cmd_seed(config, args.paths)
+    if args.command == "ingest-packets":
+        return cmd_ingest_packets(config, dry_run=args.dry_run, sprint=args.sprint, force=args.force)
+    if args.command == "retrieve":
+        return cmd_retrieve(
+            config,
+            paths=args.paths,
+            tags=args.tags,
+            output=args.output,
+            include_proposed=args.include_proposed,
+        )
+    if args.command == "reflect":
+        return cmd_reflect(
+            config,
+            manual=args.manual,
+            provider=args.provider,
+            list_triage=args.list_triage,
+        )
+    if args.command == "eval-freeze":
+        return cmd_eval_freeze(config, args.suite, args.stories)
+    if args.command == "eval-replay":
+        return cmd_eval_replay(config, args.suite)
+    if args.command == "triage":
+        return cmd_triage(config, args.run_id, args.story, args.ac, args.cause)
+    if args.command == "doctor":
+        return cmd_doctor(config)
+    return 1
+
+
+def cmd_init(*, force: bool) -> int:
+    dest = repo_root() / "config" / "cll.yaml"
+    if dest.exists() and not force:
+        print(f"Config already exists: {dest} (use --force to overwrite)")
+        return 0
+    write_example_config(dest)
+    ensure_data_dirs(str(repo_root() / "data"))
+    print(f"Wrote {dest}")
+    print("Next:")
+    print("  1. Edit config/cll.yaml for your project paths")
+    print("  2. cll seed <your-lesson-docs>")
+    print("  3. cll ingest-packets --dry-run")
+    print("  4. cll retrieve --paths <files> --output <story>/retrieved-lessons.md")
+    print("  5. cll reflect --manual")
+    return 0
+
+
+def cmd_seed(config, paths: list[str]) -> int:
+    from cll.seed import seed_from_paths
+
+    ensure_data_dirs(config.data_root)
+    result = seed_from_paths(config, paths)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_ingest_packets(config, *, dry_run: bool, sprint: str | None, force: bool) -> int:
+    from cll.adapters.packet_orchestration import ingest_packets
+
+    if not config.orchestration_root:
+        print("orchestration_root is not configured in config/cll.yaml", file=sys.stderr)
+        return 2
+    ensure_data_dirs(config.data_root)
+    result = ingest_packets(config, sprint=sprint, dry_run=dry_run, force=force)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_retrieve(
+    config,
+    *,
+    paths: list[str],
+    tags: list[str],
+    output: str | None,
+    include_proposed: bool,
+) -> int:
+    from cll.retrieve import format_retrieved_lessons, retrieve_lessons, write_retrieved_lessons
+
+    lessons = retrieve_lessons(config, paths=paths, tags=tags, include_proposed=include_proposed)
+    if output:
+        write_retrieved_lessons(config, output, paths=paths, tags=tags, include_proposed=include_proposed)
+        print(f"Wrote {len(lessons)} lessons to {output}")
+    else:
+        print(format_retrieved_lessons(lessons))
+    return 0
+
+
+def cmd_reflect(config, *, manual: bool, provider: str | None, list_triage: bool) -> int:
+    from cll.reflect import list_pending_triage, reflect
+
+    if list_triage:
+        rows = list_pending_triage(config)
+        print(json.dumps(rows, indent=2))
+        return 0
+    selected = provider or ("manual" if manual else None)
+    result = reflect(config, provider=selected)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_eval_freeze(config, suite: str, stories: list[str]) -> int:
+    from cll.evals import freeze_from_verdicts
+
+    ensure_data_dirs(config.data_root)
+    result = freeze_from_verdicts(config, suite, stories)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_eval_replay(config, suite: str) -> int:
+    from cll.evals import replay_suite
+
+    result = replay_suite(config, suite)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_triage(config, run_id: str, story: str, ac: str, cause: str) -> int:
+    from cll.triage import triage_verdict
+
+    try:
+        result = triage_verdict(config, run_id=run_id, story=story, ac=ac, failure_cause=cause)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("updated") else 1
+
+
+def cmd_doctor(config) -> int:
+    issues = []
+    if not config.project_root:
+        issues.append("project_root is empty")
+    if not Path(config.project_root).exists():
+        issues.append(f"project_root does not exist: {config.project_root}")
+    if config.orchestration_root and not Path(config.orchestration_root).exists():
+        issues.append(f"orchestration_root does not exist: {config.orchestration_root}")
+    ensure_data_dirs(config.data_root)
+    for sub in ("traces", "verdicts", "lessons", "evals"):
+        if not Path(config.data_root, sub).exists():
+            issues.append(f"missing data dir: {config.data_root}/{sub}")
+    if issues:
+        print("CLL doctor: FAIL")
+        for issue in issues:
+            print(f"  - {issue}")
+        return 1
+    print("CLL doctor: OK")
+    print(json.dumps(
+        {
+            "repo_id": config.repo_id,
+            "project_root": config.project_root,
+            "orchestration_root": config.orchestration_root,
+            "data_root": config.data_root,
+            "reflection_mode": config.reflection_mode,
+            "top_k": config.top_k,
+        },
+        indent=2,
+    ))
+    return 0

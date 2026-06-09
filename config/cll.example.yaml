@@ -1,0 +1,52 @@
+# Copy to config/cll.yaml and customize for your project.
+# Per-org config never ships in the shareable template — only this example.
+
+repo_id: my-project
+project_root: /absolute/path/to/your/repo
+orchestration_root: /absolute/path/to/orchestration/sprints
+data_root: ./data
+
+top_k: 5
+reflection_mode: manual   # manual (implemented) | claude (stub→manual) | local/openai/gemini (planned)
+local_only: true
+promotion_threshold: 3
+trace_retention_days: 90
+
+default_service: my-project
+ac_tracker_dir: /absolute/path/to/session-memory
+ac_tracker_pattern: "{story_key}_AC_TRACKER.json"
+
+sprint_dir_pattern: sprint-*
+story_dir_name: stories
+
+# Fields to read from story-status.json when UAT JSON lacks a verdict.
+story_status_verdict_fields:
+  - uat_verdict
+  - verdict
+  - status
+
+# Map logical services/modules to path globs used for retrieval.
+service_paths:
+  web-app:
+    - web-app/**
+    - frontend/**
+  api-service:
+    - api-service/**
+    - backend/**
+
+# Orchestration artifact filenames (override to match your packet contract).
+artifacts:
+  uat_status: uat-status.json
+  uat_narrative: uat.md
+  story_status: story-status.json
+  code_review_status: code-review-status.json
+  sprint_uat_status: uat-status.json
+  sprint_code_review_status: code-review-status.json
+
+# Fields a distiller may receive when local_only=false.
+egress_allowlist:
+  - finding
+  - ac
+
+# Optional seed sources for `cll seed` (paths on your machine).
+seed_sources: []

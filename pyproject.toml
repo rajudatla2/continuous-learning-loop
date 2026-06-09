@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "continuous-learning-loop"
+version = "0.1.0"
+description = "Portable capture-reflect-feed-forward loop for coding agents"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+yaml = ["pyyaml>=6.0"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+cll = "cll.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["cll*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

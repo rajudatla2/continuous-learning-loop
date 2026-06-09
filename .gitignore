@@ -1,0 +1,14 @@
+data/traces/
+data/verdicts/
+data/lessons/
+data/evals/
+data/ingest-state.json
+data/reflect-state.json
+config/cll.yaml
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
