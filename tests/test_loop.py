@@ -79,6 +79,48 @@ def test_scope_matching():
     assert not scope_matches(lesson, "other-app", ["api-service/src/Main.java"], ["api-service"])
 
 
+def test_specific_scope_outranks_generic(tmp_config: CLLConfig):
+    def make(lid: str, paths: list[str], tags: list[str]) -> Lesson:
+        return Lesson(
+            schema_version=SCHEMA_VERSION,
+            lesson_id=lid,
+            lesson=f"lesson body {lid}",
+            lesson_class="general",
+            polarity="anti-pattern",
+            evidence=["seed"],
+            scope={"repo": "demo-app", "paths": paths},
+            triggers_on=tags,
+            status="approved",
+            confidence=0.6,
+            last_seen=utc_now(),
+            expires_at=None,
+            suppressed=False,
+            supersedes=[],
+        )
+
+    # six generic lessons would fill top_k=5 on their own
+    for i in range(6):
+        save_lesson(tmp_config.data_root, make(f"lesson_g{i}", ["**/*"], []))
+    save_lesson(tmp_config.data_root, make("lesson_specific", ["**/*Repository*"], ["dynamodb"]))
+
+    results = retrieve_lessons(
+        tmp_config,
+        paths=["api-service/src/BookRepository.java"],
+        tags=["dynamodb"],
+    )
+    assert results[0].lesson_id == "lesson_specific"
+
+
+def test_normalize_verdict_terminal_states():
+    from cll.adapters.packet_orchestration import _normalize_verdict
+
+    for value in ("complete", "Done", "uat_approved", "closed_archived", "PASS_WITH_NOTES"):
+        assert _normalize_verdict(value) == "pass"
+    for value in ("blocked", "FAIL", "rejected"):
+        assert _normalize_verdict(value) == "fail"
+    assert _normalize_verdict("in_progress") == "unknown"
+
+
 def test_glob_semantics():
     assert path_matches_glob("src/ui/CredentialsPanel.tsx", "src/**/*Panel*")
     assert not path_matches_glob("src/api/Main.java", "src/**/*Panel*")

@@ -62,10 +62,31 @@ def scope_matches(lesson: Lesson, repo_id: str, paths: list[str], tags: list[str
     return bool(scope_paths or lesson.triggers_on or scope_repo)
 
 
-def rank_lessons(lessons: list[Lesson]) -> list[Lesson]:
+def _match_specificity(lesson: Lesson, paths: list[str], tags: list[str]) -> int:
+    """Specific scope matches outrank catch-all lessons (2 = path, +1 = tag)."""
+    score = 0
+    specific_paths = [p for p in lesson.scope.get("paths", []) if p not in {"**/*", "**"}]
+    if paths and specific_paths and any(
+        _path_matches(p, pattern) for p in paths for pattern in specific_paths
+    ):
+        score += 2
+    if tags and lesson.triggers_on and set(lesson.triggers_on) & set(tags):
+        score += 1
+    return score
+
+
+def rank_lessons(
+    lessons: list[Lesson],
+    *,
+    paths: list[str] | None = None,
+    tags: list[str] | None = None,
+) -> list[Lesson]:
+    paths = paths or []
+    tags = tags or []
     return sorted(
         lessons,
         key=lambda lesson: (
+            _match_specificity(lesson, paths, tags),
             1 if lesson.status == "approved" else 0,
             lesson.confidence,
             lesson.last_seen,
@@ -95,7 +116,7 @@ def retrieve_lessons(
             continue
         if scope_matches(lesson, config.repo_id, paths, tags):
             candidates.append(lesson)
-    return rank_lessons(candidates)[: config.top_k]
+    return rank_lessons(candidates, paths=paths, tags=tags)[: config.top_k]
 
 
 def format_retrieved_lessons(lessons: list[Lesson]) -> str:

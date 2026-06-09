@@ -274,12 +274,23 @@ def _infer_environment(sprint_name: str, sprint_uat: dict[str, Any] | None) -> s
 
 def _normalize_verdict(value: str) -> str:
     v = (value or "").strip().lower()
-    if v in {"pass", "approved", "approved_with_conditions", "approved_with_corrections"}:
+    if v in {
+        "pass",
+        "pass_with_notes",
+        "approved",
+        "approved_with_conditions",
+        "approved_with_corrections",
+        # terminal story-status states imply acceptance
+        "complete",
+        "completed",
+        "done",
+        "uat_approved",
+        "closed",
+        "closed_archived",
+    }:
         return "pass"
     if v in {"fail", "blocked", "rejected", "still_needs_proof"}:
         return "fail"
-    if v in {"pass_with_notes"}:
-        return "pass"
     return "unknown"
 
 
