@@ -29,6 +29,15 @@ cll ingest-packets --force   # re-ingest unchanged packets
 cll retrieve --paths src/api --output ./retrieved-lessons.md
 cll reflect --manual
 cll triage <run_id> <story> <ac> --cause missed_ac
+
+cip init \
+  --tenant acme \
+  --company-name "Acme Co" \
+  --trust-tier strict \
+  --functions eng,ops,support,product \
+  --flagship sdlc \
+  --cll-root /tmp/acme-cll \
+  --gbrain-mode cll-only
 ```
 
 ## Commands
@@ -41,20 +50,42 @@ cll triage <run_id> <story> <ac> --cause missed_ac
 | `cll retrieve` | 2 | Rank lessons and format injection block |
 | `cll reflect` | 3 | Distill lessons from verdicts (manual mode: failures only) |
 | `cll triage` | 3 | Classify held UAT failures before reflect |
-| `cll eval-freeze` / `cll eval-replay` | 4 | Optional suite freeze (replay validates shape only) |
+| `cll publish` | 3-4 | Publish approved lessons, closeouts, and eval scorecards to a governed GBrain source |
+| `cll eval-freeze` / `cll eval-replay` | 4 | Freeze packet snapshots and replay retrieval/gate scorecards; use `eval-replay --publish` to mirror the suite scorecard |
 | `cll doctor` | — | Validate config and data dirs |
+| `cip init` | setup | Bootstrap a tenant-specific CLL/CIP instance without embedding company-specific values in reusable core |
+| `cip cost-model` | planning | Estimate local stored-record token counts and caller-priced embed/enrichment costs without hosted calls |
+
+`cll publish` and `cll eval-replay --publish` use generic publisher settings:
+set `GBRAIN_MCP_URL` and `GBRAIN_REMOTE_TOKEN_CIP_PUBLISHER`, or pass
+`--mcp-url` / `--token-env`.
 
 ## Adoption model
 
 - **Core (`cll/`)** — portable; no company-specific content
 - **`config/cll.yaml`** — per-project paths, artifact names, service scopes
+- **`config/governance.yaml`** — per-tenant sensitivity, source grants, and GBrain target mapping
 - **`data/`** — gitignored by default; lessons are the durable artifact
 - **`adapters/`** — harness and packet integrations
 
-Copy this repo into any project (or keep it as a sibling), run `cll init`, and
-point `orchestration_root` at your sprint packet directory. At story start,
-write `retrieved-lessons.md` into the story folder so every agent reads the
-same advisory context.
+For single-project CLL, copy this repo into any project (or keep it as a
+sibling), run `cll init`, and point `orchestration_root` at your sprint packet
+directory.
+
+For a company-level CLL + GBrain setup, run `cip init` into a new instance root.
+It creates `config/`, `seeds/`, `adapters/`, `provisioning/` when GBrain is
+enabled, and a gitignored `data/` runtime store. Then point `project_root` and
+`orchestration_root` at the company's real repositories and packet directory.
+At story or incident start, write `retrieved-lessons.md` into the packet folder
+so every participating agent reads the same advisory context.
+
+See:
+
+- `docs/COMPANY_INTELLIGENCE.md`
+- `docs/GBRAIN_SETUP.md`
+- `docs/GOVERNANCE_MODEL.md`
+- `docs/MEASUREMENT.md`
+- `examples/company-intelligence/`
 
 ## Orchestration packet integration
 

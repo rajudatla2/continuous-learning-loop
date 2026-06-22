@@ -1,0 +1,8 @@
+data/
+.env
+*.env
+env.sh
+*.env.sh
+config/*.local.yaml
+__pycache__/
+*.pyc

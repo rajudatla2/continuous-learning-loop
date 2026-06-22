@@ -13,7 +13,7 @@ from cll.models import CLLConfig, Lesson, VerdictRecord
 from cll.retrieve import format_retrieved_lessons
 from cll.store import append_jsonl, project_root_hash
 
-from cll.models import SCHEMA_VERSION, utc_now
+from cll.models import CIP_SCHEMA_VERSION, SCHEMA_VERSION, utc_now
 
 
 class ClaudeCodeHarnessAdapter:
@@ -45,6 +45,14 @@ class ClaudeCodeHarnessAdapter:
             "commit": run.get("commit", ""),
             "accepted_runtime": bool(run.get("accepted_runtime", False)),
             "environment": run.get("environment", ""),
+            "cip_schema_version": CIP_SCHEMA_VERSION,
+            "tenant_id": self.config.tenant_id,
+            "function": self.config.default_function,
+            "type": "trace",
+            "sensitivity": self.config.default_sensitivity,
+            "permitted_uses": ["retrieval"],
+            "outcome_link": None,
+            "provenance": {"source": "cll", "author": "claude-code-hook", "method": "captured"},
         }
         append_jsonl(Path(self.config.data_root, "traces", "hook.jsonl"), trace)
 

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from cll.confidence import compute_confidence
-from cll.models import CLLConfig, Lesson, SCHEMA_VERSION, utc_now
+from cll.models import CLLConfig, Lesson, SCHEMA_VERSION, default_provenance, utc_now
 from cll.store import load_lessons, next_lesson_id, save_lesson
 
 
@@ -59,6 +59,12 @@ def _seed_file(
             expires_at=None,
             suppressed=False,
             supersedes=[],
+            tenant_id=config.tenant_id,
+            function=config.default_function,
+            sensitivity=config.default_sensitivity,
+            permitted_uses=["retrieval"],
+            outcome_link=None,
+            provenance=default_provenance("cll-seed", "seeded"),
         )
         save_lesson(config.data_root, lesson)
         existing_text.add(normalized)

@@ -1,0 +1,48 @@
+# CIP-generated CLL instance config. Company-specific; do not ship in reusable core.
+# Company: "Acme Co"
+
+repo_id: "acme-sdlc"
+project_root: /absolute/path/to/project
+orchestration_root: /absolute/path/to/orchestration/sprints
+data_root: ./data
+governance_file: ./config/governance.yaml
+
+top_k: 5
+reflection_mode: manual
+local_only: true
+tenant_id: "acme"
+default_function: "eng"
+default_sensitivity: internal
+promotion_threshold: 3
+trace_retention_days: 90
+
+default_service: "acme-sdlc"
+ac_tracker_dir: /absolute/path/to/session-memory
+ac_tracker_pattern: "{story_key}_AC_TRACKER.json"
+
+sprint_dir_pattern: sprint-*
+story_dir_name: stories
+
+story_status_verdict_fields:
+  - uat_verdict
+  - verdict
+  - status
+  - phase
+
+service_paths:
+  sdlc:
+    - "**/*"
+
+artifacts:
+  uat_status: uat-status.json
+  uat_narrative: uat.md
+  story_status: story-status.json
+  code_review_status: code-review-status.json
+  sprint_uat_status: uat-status.json
+  sprint_code_review_status: code-review-status.json
+
+egress_allowlist:
+  - finding
+  - ac
+
+seed_sources: []

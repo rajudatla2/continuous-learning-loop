@@ -5,10 +5,14 @@ repo_id: my-project
 project_root: /absolute/path/to/your/repo
 orchestration_root: /absolute/path/to/orchestration/sprints
 data_root: ./data
+governance_file: ./config/governance.yaml
 
 top_k: 5
 reflection_mode: manual   # manual (implemented) | claude (stub→manual) | local/openai/gemini (planned)
 local_only: true
+tenant_id: my-company
+default_function: eng
+default_sensitivity: internal
 promotion_threshold: 3
 trace_retention_days: 90
 

@@ -26,8 +26,17 @@ def load_config(path: str | Path | None = None) -> CLLConfig:
         if candidate is None or not candidate.exists():
             continue
         raw = _read_config_file(candidate)
-        return CLLConfig.from_dict(raw, str(base))
+        return CLLConfig.from_dict(raw, str(_config_base_dir(candidate, base)))
     return CLLConfig.from_dict({}, str(base))
+
+
+def _config_base_dir(path: Path, fallback: Path) -> Path:
+    resolved = path.expanduser().resolve()
+    if resolved.parent.name == "config":
+        return resolved.parent.parent
+    if resolved.parent != fallback:
+        return resolved.parent
+    return fallback
 
 
 def _read_config_file(path: Path) -> dict[str, Any]:

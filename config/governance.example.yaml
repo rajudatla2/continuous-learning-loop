@@ -1,0 +1,47 @@
+# Copy to config/governance.yaml or generate one with `cip init`.
+# Per-org governance never ships in reusable core — only this example.
+
+tenant_id: my-company
+company_name: My Company
+trust_tier: strict
+default_sensitivity: internal
+
+hosted_teacher_training_allowed: false
+local_model_training_allowed: true
+
+permitted_uses_by_sensitivity:
+  public:
+    - retrieval
+    - eval
+  internal:
+    - retrieval
+    - eval
+  customer:
+    - retrieval
+  legal:
+    - retrieval
+  hr:
+    - retrieval
+  private:
+    - retrieval
+
+gbrain_target_source_by_function:
+  eng: my-company-eng
+
+function_contracts:
+  eng:
+    flagship_workflow: eng-flagship-workflow
+    verdict_source: eng-verdict-source
+    eval_suite: eng-smoke
+    promotion_owner: eng-promotion-owner
+
+publisher_identity: my-company-cip-publisher
+publisher_identities_by_source:
+  my-company-eng: my-company-cip-publisher
+
+source_grants:
+  my-company-cip-publisher:
+    read:
+      - my-company-eng
+    write:
+      - my-company-eng

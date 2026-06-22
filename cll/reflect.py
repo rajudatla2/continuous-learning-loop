@@ -6,7 +6,7 @@ from typing import Any
 from cll.adapters.distiller_base import LessonDistiller, ManualDistiller
 from cll.adapters.distiller_claude import ClaudeDistiller
 from cll.confidence import compute_confidence, distinct_run_count
-from cll.models import CLLConfig, Lesson, SCHEMA_VERSION, utc_now
+from cll.models import CLLConfig, Lesson, SCHEMA_VERSION, default_provenance, utc_now
 from cll.store import (
     already_reflected,
     load_all_jsonl,
@@ -97,6 +97,12 @@ def reflect(config: CLLConfig, *, provider: str | None = None) -> dict[str, Any]
             run_id = verdict.get("run_id", "")
             if run_id and run_id not in matched.evidence:
                 matched.evidence.append(run_id)
+            if not matched.outcome_link and verdict.get("outcome_link"):
+                matched.outcome_link = str(verdict["outcome_link"])
+                matched.tenant_id = str(verdict.get("tenant_id") or config.tenant_id)
+                matched.function = str(verdict.get("function") or config.default_function)
+                matched.sensitivity = str(verdict.get("sensitivity") or config.default_sensitivity)
+                matched.provenance = default_provenance("cll-reflect", "derived")
             occurrences = distinct_run_count(matched.evidence)
             matched.confidence = compute_confidence(occurrences, matched.last_seen)
             matched.last_seen = utc_now()
@@ -126,6 +132,12 @@ def reflect(config: CLLConfig, *, provider: str | None = None) -> dict[str, Any]
             expires_at=None,
             suppressed=False,
             supersedes=[],
+            tenant_id=str(verdict.get("tenant_id") or config.tenant_id),
+            function=str(verdict.get("function") or config.default_function),
+            sensitivity=str(verdict.get("sensitivity") or config.default_sensitivity),
+            permitted_uses=["retrieval"],
+            outcome_link=verdict.get("outcome_link"),
+            provenance=default_provenance("cll-reflect", "derived"),
         )
         save_lesson(config.data_root, lesson)
         existing.append(lesson)

@@ -1,0 +1,116 @@
+# CIP-generated governance policy. Company-specific; do not ship in reusable core.
+
+tenant_id: "acme"
+company_name: "Acme Co"
+trust_tier: "strict"
+default_sensitivity: internal
+
+hosted_teacher_training_allowed: false
+local_model_training_allowed: true
+
+permitted_uses_by_sensitivity:
+  public:
+    - retrieval
+    - eval
+  internal:
+    - retrieval
+    - eval
+  customer:
+    - retrieval
+  legal:
+    - retrieval
+  hr:
+    - retrieval
+  private:
+    - retrieval
+
+gbrain_target_source_by_function:
+  eng: "acme-eng"
+  ops: "acme-ops"
+  support: "acme-support"
+  product: "acme-product"
+
+function_contracts:
+  eng:
+    flagship_workflow: "eng-flagship-workflow"
+    verdict_source: "eng-verdict-source"
+    eval_suite: "eng-smoke"
+    promotion_owner: "eng-promotion-owner"
+  ops:
+    flagship_workflow: "ops-flagship-workflow"
+    verdict_source: "ops-verdict-source"
+    eval_suite: "ops-smoke"
+    promotion_owner: "ops-promotion-owner"
+  support:
+    flagship_workflow: "support-flagship-workflow"
+    verdict_source: "support-verdict-source"
+    eval_suite: "support-smoke"
+    promotion_owner: "support-promotion-owner"
+  product:
+    flagship_workflow: "product-flagship-workflow"
+    verdict_source: "product-verdict-source"
+    eval_suite: "product-smoke"
+    promotion_owner: "product-promotion-owner"
+
+publisher_identity: "acme-cip-publisher"
+publisher_identities_by_source:
+  "acme-eng": "acme-cip-publisher"
+  "acme-ops": "acme-ops-cip-publisher"
+  "acme-support": "acme-support-cip-publisher"
+  "acme-product": "acme-product-cip-publisher"
+source_grants:
+  acme-cip-publisher:
+    read:
+      - "acme-eng"
+    write:
+      - "acme-eng"
+  acme-ops-cip-publisher:
+    read:
+      - "acme-ops"
+    write:
+      - "acme-ops"
+  acme-support-cip-publisher:
+    read:
+      - "acme-support"
+    write:
+      - "acme-support"
+  acme-product-cip-publisher:
+    read:
+      - "acme-product"
+    write:
+      - "acme-product"
+  codex:
+    read:
+      - "acme-eng"
+      - "acme-ops"
+      - "acme-support"
+      - "acme-product"
+    write: []
+  claude-code:
+    read:
+      - "acme-eng"
+      - "acme-ops"
+      - "acme-support"
+      - "acme-product"
+    write: []
+  grok:
+    read:
+      - "acme-eng"
+      - "acme-ops"
+      - "acme-support"
+      - "acme-product"
+    write: []
+  hermes:
+    read:
+      - "acme-eng"
+      - "acme-ops"
+      - "acme-support"
+      - "acme-product"
+    write: []
+  ops-agent:
+    read:
+      - "acme-eng"
+      - "acme-ops"
+      - "acme-support"
+      - "acme-product"
+    write: []

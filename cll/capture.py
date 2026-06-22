@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from cll.models import CLLConfig, TraceRecord, VerdictRecord
+from cll.models import default_provenance, derive_outcome_link
 from cll.redact import redact_text
 from cll.store import append_jsonl, ensure_data_dirs, project_root_hash, purge_expired_records
 
@@ -12,6 +13,14 @@ def record_trace(config: CLLConfig, trace: TraceRecord, *, sprint_label: str = "
     ensure_data_dirs(config.data_root)
     trace.task = redact_text(trace.task)
     trace.review_feedback = redact_text(trace.review_feedback)
+    if not trace.tenant_id:
+        trace.tenant_id = config.tenant_id
+    if not trace.function:
+        trace.function = config.default_function
+    if not trace.sensitivity:
+        trace.sensitivity = config.default_sensitivity
+    if not trace.provenance:
+        trace.provenance = default_provenance("manual-capture", "captured")
     append_jsonl(Path(config.data_root, "traces", f"{sprint_label}.jsonl"), trace.to_dict())
 
 
@@ -20,6 +29,23 @@ def record_verdict(config: CLLConfig, verdict: VerdictRecord, *, sprint_label: s
     verdict.delivered = redact_text(verdict.delivered)
     verdict.finding = redact_text(verdict.finding)
     verdict.ac = redact_text(verdict.ac)
+    if not verdict.tenant_id:
+        verdict.tenant_id = config.tenant_id
+    if not verdict.function:
+        verdict.function = config.default_function
+    if not verdict.sensitivity:
+        verdict.sensitivity = config.default_sensitivity
+    if not verdict.source_file:
+        verdict.source_file = sprint_label
+    if not verdict.outcome_link:
+        verdict.outcome_link = derive_outcome_link(
+            source_file=verdict.source_file,
+            story=verdict.story,
+            ac=verdict.ac,
+            run_id=verdict.run_id,
+        )
+    if not verdict.provenance:
+        verdict.provenance = default_provenance("manual-capture", "captured")
     append_jsonl(Path(config.data_root, "verdicts", f"{sprint_label}.jsonl"), verdict.to_dict())
 
 
@@ -50,6 +76,13 @@ def capture_from_dicts(
         commit=trace.get("commit", ""),
         accepted_runtime=bool(trace.get("accepted_runtime", False)),
         environment=trace.get("environment", ""),
+        tenant_id=trace.get("tenant_id", config.tenant_id),
+        function=trace.get("function", config.default_function),
+        sensitivity=trace.get("sensitivity", config.default_sensitivity),
+        provenance=dict(
+            trace.get("provenance")
+            or default_provenance("manual-capture", "captured")
+        ),
     )
     record_trace(config, trace_obj, sprint_label=sprint_label)
 
@@ -70,6 +103,15 @@ def capture_from_dicts(
             service=verdict.get("service", config.default_service),
             paths=list(verdict.get("paths", [])),
             environment=verdict.get("environment", trace_obj.environment),
+            source_file=verdict.get("source_file", sprint_label),
+            tenant_id=verdict.get("tenant_id", config.tenant_id),
+            function=verdict.get("function", config.default_function),
+            sensitivity=verdict.get("sensitivity", config.default_sensitivity),
+            outcome_link=verdict.get("outcome_link"),
+            provenance=dict(
+                verdict.get("provenance")
+                or default_provenance("manual-capture", "captured")
+            ),
         )
         record_verdict(config, verdict_obj, sprint_label=sprint_label)
         count += 1

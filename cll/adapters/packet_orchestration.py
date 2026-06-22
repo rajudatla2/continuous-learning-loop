@@ -6,7 +6,16 @@ import re
 from pathlib import Path
 from typing import Any
 
-from cll.models import CLLConfig, SCHEMA_VERSION, TraceRecord, VerdictRecord, utc_now
+from cll.models import (
+    CLLConfig,
+    FAILURE_CAUSES,
+    SCHEMA_VERSION,
+    TraceRecord,
+    VerdictRecord,
+    default_provenance,
+    derive_outcome_link,
+    utc_now,
+)
 from cll.redact import redact_text
 from cll.store import (
     already_ingested,
@@ -16,6 +25,8 @@ from cll.store import (
     save_ingest_state,
     write_jsonl,
 )
+
+PHASE5_CLAUDE_REVIEW_STATUS = "phase5-claude-review-status.json"
 
 
 def ingest_packets(
@@ -83,10 +94,11 @@ def ingest_sprint_packets(
         story_status = _load_json(story_dir / config.artifacts.story_status) or {}
         uat_status = _load_json(story_dir / config.artifacts.uat_status)
         review_status = _load_json(story_dir / config.artifacts.code_review_status) or sprint_review
+        phase5_review_status = _load_json(story_dir / PHASE5_CLAUDE_REVIEW_STATUS)
         uat_md = story_dir / config.artifacts.uat_narrative
         uat_md_text = uat_md.read_text(encoding="utf-8") if uat_md.exists() else ""
 
-        commit = _story_commit(uat_status, story_status, sprint_uat)
+        commit = (phase5_review_status or {}).get("app_commit") or _story_commit(uat_status, story_status, sprint_uat)
         iteration = _story_iteration(uat_status, story_status)
         run_id = _run_id(story_key, commit or story_key, iteration)
 
@@ -95,7 +107,31 @@ def ingest_sprint_packets(
         checks = _checks_from_ac_tracker(tracker)
         review_feedback = _review_feedback(review_status, story_key)
 
-        timestamp = _artifact_timestamp(uat_status, story_status, sprint_uat, sprint_review)
+        timestamp = _artifact_timestamp(phase5_review_status, uat_status, story_status, sprint_uat, sprint_review)
+        function = _packet_field(
+            config.default_function,
+            "function",
+            "cip_function",
+            "cll_function",
+            phase5_review_status,
+            uat_status,
+            story_status,
+            review_status,
+            sprint_uat,
+            sprint_review,
+        )
+        sensitivity = _packet_field(
+            config.default_sensitivity,
+            "sensitivity",
+            "data_sensitivity",
+            "cll_sensitivity",
+            phase5_review_status,
+            uat_status,
+            story_status,
+            review_status,
+            sprint_uat,
+            sprint_review,
+        )
         trace = TraceRecord(
             schema_version=SCHEMA_VERSION,
             run_id=run_id,
@@ -115,6 +151,10 @@ def ingest_sprint_packets(
             commit=commit,
             accepted_runtime=_story_accepted(uat_status, story_status, config),
             environment=environment,
+            tenant_id=config.tenant_id,
+            function=function,
+            sensitivity=sensitivity,
+            provenance=default_provenance("packet-orchestration", "captured"),
         )
         trace_rows.append(trace.to_dict())
         counts["traces"] += 1
@@ -128,15 +168,17 @@ def ingest_sprint_packets(
             sprint_uat=sprint_uat,
             story_status=story_status,
             review_status=review_status,
+            phase5_review_status=phase5_review_status,
             tracker=tracker,
             uat_md_text=uat_md_text,
             files_changed=files_changed,
             environment=environment,
             timestamp=timestamp,
+            source_file=str(sprint_dir),
         ):
-            row = verdict.to_dict()
-            row["source_file"] = str(sprint_dir)
-            verdict_rows.append(row)
+            verdict.function = function
+            verdict.sensitivity = sensitivity
+            verdict_rows.append(verdict.to_dict())
             counts["verdicts"] += 1
 
         if ingest_state is not None:
@@ -177,6 +219,7 @@ def _story_source_files(config: CLLConfig, sprint_dir: Path, story_key: str) -> 
         story_dir / config.artifacts.story_status,
         story_dir / config.artifacts.uat_narrative,
         story_dir / config.artifacts.code_review_status,
+        story_dir / PHASE5_CLAUDE_REVIEW_STATUS,
         _ac_tracker_path(config, story_key),
     ]
     return [path for path in paths if path != Path("__missing__")]
@@ -259,6 +302,24 @@ def _story_accepted(
         or ""
     )
     return _normalize_verdict(str(verdict)) == "pass"
+
+
+def _packet_field(
+    default: str,
+    *field_names_and_sources: Any,
+) -> str:
+    field_names: tuple[str, ...] = tuple(
+        str(value) for value in field_names_and_sources if isinstance(value, str)
+    )
+    sources = [value for value in field_names_and_sources if not isinstance(value, str)]
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        for field_name in field_names:
+            value = source.get(field_name)
+            if value:
+                return str(value)
+    return default
 
 
 def _infer_environment(sprint_name: str, sprint_uat: dict[str, Any] | None) -> str:
@@ -344,25 +405,60 @@ def _build_verdict_rows(
     sprint_uat: dict[str, Any] | None,
     story_status: dict[str, Any],
     review_status: dict[str, Any] | None,
+    phase5_review_status: dict[str, Any] | None,
     tracker: dict[str, Any],
     uat_md_text: str,
     files_changed: list[str],
     environment: str,
     timestamp: str,
+    source_file: str,
 ) -> list[VerdictRecord]:
     service = _infer_service(files_changed, config)
     rows: list[VerdictRecord] = []
 
-    if uat_status and "stories" in uat_status:
+    if phase5_review_status:
+        rows.extend(
+            _verdicts_from_phase5_review(
+                phase5_review_status,
+                config,
+                run_id,
+                root_hash,
+                story_key,
+                files_changed,
+                service,
+                environment,
+                timestamp,
+                source_file,
+            )
+        )
+    elif uat_status and "stories" in uat_status:
         rows.extend(
             _verdicts_from_sprint_block(
-                uat_status, story_key, config, run_id, root_hash, files_changed, service, environment, timestamp
+                uat_status,
+                story_key,
+                config,
+                run_id,
+                root_hash,
+                files_changed,
+                service,
+                environment,
+                timestamp,
+                source_file,
             )
         )
     elif sprint_uat and sprint_uat.get("stories"):
         rows.extend(
             _verdicts_from_sprint_block(
-                sprint_uat, story_key, config, run_id, root_hash, files_changed, service, environment, timestamp
+                sprint_uat,
+                story_key,
+                config,
+                run_id,
+                root_hash,
+                files_changed,
+                service,
+                environment,
+                timestamp,
+                source_file,
             )
         )
     elif uat_status and (uat_status.get("verdict") or uat_status.get("overallVerdict")):
@@ -377,8 +473,19 @@ def _build_verdict_rows(
         for ac_id, ac_text, result, note in _ac_rows_from_sources(tracker, uat_md_text, overall):
             rows.append(
                 _make_verdict(
-                    config, run_id, root_hash, story_key, ac_id, ac_text, result, note or finding,
-                    files_changed, service, environment, timestamp=timestamp,
+                    config,
+                    run_id,
+                    root_hash,
+                    story_key,
+                    ac_id,
+                    ac_text,
+                    result,
+                    note or finding,
+                    files_changed,
+                    service,
+                    environment,
+                    timestamp=timestamp,
+                    source_file=source_file,
                 )
             )
     elif review_status:
@@ -398,6 +505,7 @@ def _build_verdict_rows(
                     service,
                     environment,
                     timestamp=timestamp,
+                    source_file=source_file,
                 )
             )
 
@@ -417,9 +525,254 @@ def _build_verdict_rows(
                 service,
                 environment,
                 timestamp=timestamp,
+                source_file=source_file,
             )
         )
     return rows
+
+
+def _verdicts_from_phase5_review(
+    payload: dict[str, Any],
+    config: CLLConfig,
+    run_id: str,
+    root_hash: str,
+    story_key: str,
+    files_changed: list[str],
+    service: str,
+    environment: str,
+    timestamp: str,
+    source_file: str,
+) -> list[VerdictRecord]:
+    ac_matrix = payload.get("ac_matrix") or {}
+    finding = redact_text(
+        str(payload.get("finding") or payload.get("candidate_item_a_lesson") or "")
+    )
+    candidate_lesson = str(payload.get("candidate_item_a_lesson") or "").strip()
+    outcome_link = str(payload.get("outcome_link") or "")
+    status_source = (payload.get("artifacts") or {}).get("review_markdown") or source_file
+
+    rows: list[VerdictRecord] = []
+    if ac_matrix:
+        for raw_ac, raw_result in ac_matrix.items():
+            ac_id = _phase5_ac_id(str(raw_ac))
+            result_text = str(raw_result)
+            result = _phase5_ac_result_to_verdict(result_text)
+            row_finding = result_text
+            if result == "fail" and candidate_lesson:
+                row_finding = f"{result_text}; lesson candidate: {candidate_lesson}"
+            rows.append(
+                VerdictRecord(
+                    schema_version=SCHEMA_VERSION,
+                    run_id=run_id,
+                    repo_id=config.repo_id,
+                    project_root_hash=root_hash,
+                    timestamp=timestamp,
+                    story=story_key,
+                    ac=ac_id,
+                    delivered=redact_text(result_text),
+                    uat_verdict=result,
+                    failure_cause=_phase5_failure_cause(payload, result_text, result),
+                    finding=redact_text(row_finding or finding),
+                    service=service,
+                    paths=files_changed,
+                    environment=environment,
+                    source_file=str(status_source),
+                    tenant_id=config.tenant_id,
+                    function=config.default_function,
+                    sensitivity=config.default_sensitivity,
+                    outcome_link=outcome_link or derive_outcome_link(
+                        source_file=source_file,
+                        story=story_key,
+                        ac=ac_id,
+                        run_id=run_id,
+                    ),
+                    provenance=default_provenance("packet-orchestration", "phase5-review"),
+                )
+            )
+        repeat_row = _phase5_repeat_prevention_verdict(
+            payload,
+            config,
+            run_id,
+            root_hash,
+            story_key,
+            files_changed,
+            service,
+            environment,
+            timestamp,
+            str(status_source),
+            outcome_link,
+        )
+        if repeat_row:
+            rows.append(repeat_row)
+        return rows
+
+    rows.append(
+        VerdictRecord(
+            schema_version=SCHEMA_VERSION,
+            run_id=run_id,
+            repo_id=config.repo_id,
+            project_root_hash=root_hash,
+            timestamp=timestamp,
+            story=story_key,
+            ac="phase5-item-a",
+            delivered=finding,
+            uat_verdict=_normalize_verdict(str(payload.get("uat_verdict") or payload.get("verdict") or "")),
+            failure_cause="unknown",
+            finding=finding,
+            service=service,
+            paths=files_changed,
+            environment=environment,
+            source_file=str(status_source),
+            tenant_id=config.tenant_id,
+            function=config.default_function,
+            sensitivity=config.default_sensitivity,
+            outcome_link=outcome_link or derive_outcome_link(
+                source_file=source_file,
+                story=story_key,
+                ac="phase5-item-a",
+                run_id=run_id,
+            ),
+            provenance=default_provenance("packet-orchestration", "phase5-review"),
+        )
+    )
+    return rows
+
+
+def _phase5_failure_cause(payload: dict[str, Any], result_text: str, result: str) -> str:
+    explicit = _normalize_failure_cause(payload.get("failure_cause"))
+    if explicit != "unknown":
+        return explicit
+    if result != "fail":
+        return "unknown"
+
+    context = " ".join(
+        str(value or "")
+        for value in (
+            result_text,
+            payload.get("finding"),
+            payload.get("candidate_item_a_lesson"),
+        )
+    ).lower()
+    if any(
+        marker in context
+        for marker in (
+            "not verified",
+            "not browser",
+            "missed ac",
+            "component coverage",
+            "needs fixture",
+            "zero eligible",
+            "positive path",
+        )
+    ):
+        return "missed_ac"
+    return "unknown"
+
+
+def _phase5_repeat_prevention_verdict(
+    payload: dict[str, Any],
+    config: CLLConfig,
+    run_id: str,
+    root_hash: str,
+    story_key: str,
+    files_changed: list[str],
+    service: str,
+    environment: str,
+    timestamp: str,
+    source_file: str,
+    outcome_link: str,
+) -> VerdictRecord | None:
+    repeat = payload.get("repeat_prevention") or {}
+    if not isinstance(repeat, dict) or not repeat.get("confirmed"):
+        return None
+
+    recurred = bool(repeat.get("same_failure_class_recurred"))
+    verdict = "fail" if recurred else "pass"
+    failure_cause = _phase5_repeat_failure_cause(repeat)
+    failure_class = str(repeat.get("item_a_failure_class") or "").strip()
+    reason = str(repeat.get("reason") or "").strip()
+    finding = reason or failure_class
+    if failure_class and failure_class not in finding:
+        finding = f"{failure_class}; {finding}"
+    delivered = "Repeat-prevention {status}: {detail}".format(
+        status="failed" if recurred else "confirmed",
+        detail=failure_class or finding or "same failure class did not recur",
+    )
+
+    return VerdictRecord(
+        schema_version=SCHEMA_VERSION,
+        run_id=run_id,
+        repo_id=config.repo_id,
+        project_root_hash=root_hash,
+        timestamp=timestamp,
+        story=story_key,
+        ac="phase5-repeat-prevention",
+        delivered=redact_text(delivered),
+        uat_verdict=verdict,
+        failure_cause=failure_cause,
+        finding=redact_text(finding),
+        service=service,
+        paths=files_changed,
+        environment=environment,
+        source_file=source_file,
+        tenant_id=config.tenant_id,
+        function=config.default_function,
+        sensitivity=config.default_sensitivity,
+        outcome_link=outcome_link or derive_outcome_link(
+            source_file=source_file,
+            story=story_key,
+            ac="phase5-repeat-prevention",
+            run_id=run_id,
+        ),
+        provenance=default_provenance("packet-orchestration", "phase5-review"),
+    )
+
+
+def _phase5_repeat_failure_cause(repeat: dict[str, Any]) -> str:
+    explicit = _normalize_failure_cause(repeat.get("failure_cause"))
+    if explicit != "unknown":
+        return explicit
+    context = " ".join(
+        str(value or "")
+        for value in (
+            repeat.get("item_a_failure_class"),
+            repeat.get("reason"),
+        )
+    ).lower()
+    if any(
+        marker in context
+        for marker in (
+            "not seeded",
+            "not browser",
+            "not exercised",
+            "component coverage",
+            "overclaim",
+            "positive interactive path",
+            "positive path",
+            "fixture",
+        )
+    ):
+        return "missed_ac"
+    return "unknown"
+
+
+def _normalize_failure_cause(value: Any) -> str:
+    normalized = str(value or "").strip().lower().replace("-", "_")
+    return normalized if normalized in FAILURE_CAUSES else "unknown"
+
+
+def _phase5_ac_id(value: str) -> str:
+    match = re.match(r"(AC\d+)", value, re.IGNORECASE)
+    return match.group(1).upper() if match else value
+
+
+def _phase5_ac_result_to_verdict(value: str) -> str:
+    normalized = value.strip().lower()
+    if normalized.startswith("pass"):
+        return "pass"
+    if any(token in normalized for token in ("fail", "blocked", "not verified")):
+        return "fail"
+    return _normalize_verdict(value)
 
 
 def _verdicts_from_sprint_block(
@@ -432,6 +785,7 @@ def _verdicts_from_sprint_block(
     service: str,
     environment: str,
     timestamp: str,
+    source_file: str,
 ) -> list[VerdictRecord]:
     story_block = (payload.get("stories") or {}).get(story_key, {})
     if not story_block:
@@ -455,6 +809,7 @@ def _verdicts_from_sprint_block(
                     service,
                     environment,
                     timestamp=timestamp,
+                    source_file=source_file,
                 )
             )
         return rows
@@ -473,6 +828,7 @@ def _verdicts_from_sprint_block(
                 service,
                 environment,
                 timestamp=timestamp,
+                source_file=source_file,
             )
         )
     return rows
@@ -491,7 +847,9 @@ def _make_verdict(
     service: str,
     environment: str,
     timestamp: str | None = None,
+    source_file: str = "",
 ) -> VerdictRecord:
+    ac_value = f"{ac_id}: {ac_text}" if ac_text else ac_id
     return VerdictRecord(
         schema_version=SCHEMA_VERSION,
         run_id=run_id,
@@ -499,7 +857,7 @@ def _make_verdict(
         project_root_hash=root_hash,
         timestamp=timestamp or utc_now(),
         story=story_key,
-        ac=f"{ac_id}: {ac_text}" if ac_text else ac_id,
+        ac=ac_value,
         delivered=redact_text(finding),
         uat_verdict=result,
         failure_cause="unknown",
@@ -507,6 +865,17 @@ def _make_verdict(
         service=service,
         paths=files_changed,
         environment=environment,
+        source_file=source_file,
+        tenant_id=config.tenant_id,
+        function=config.default_function,
+        sensitivity=config.default_sensitivity,
+        outcome_link=derive_outcome_link(
+            source_file=source_file,
+            story=story_key,
+            ac=ac_value,
+            run_id=run_id,
+        ),
+        provenance=default_provenance("packet-orchestration", "ingested"),
     )
 
 

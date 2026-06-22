@@ -7,7 +7,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from cll.models import Lesson, SCHEMA_VERSION, utc_now
+from cll.models import (
+    CIP_SCHEMA_VERSION,
+    Lesson,
+    SCHEMA_VERSION,
+    default_permitted_uses,
+    default_provenance,
+    derive_outcome_link,
+    utc_now,
+    validate_envelope,
+)
 
 
 def ensure_data_dirs(data_root: str) -> None:
@@ -80,6 +89,14 @@ def _lesson_from_row(row: dict[str, Any]) -> Lesson:
         expires_at=row.get("expires_at"),
         suppressed=bool(row.get("suppressed", False)),
         supersedes=list(row.get("supersedes", [])),
+        cip_schema_version=row.get("cip_schema_version", CIP_SCHEMA_VERSION),
+        tenant_id=row.get("tenant_id", ""),
+        function=row.get("function", ""),
+        type=row.get("type", "lesson"),
+        sensitivity=row.get("sensitivity", "internal"),
+        permitted_uses=list(row.get("permitted_uses", ["retrieval"])),
+        outcome_link=row.get("outcome_link"),
+        provenance=dict(row.get("provenance") or default_provenance("cll", "derived")),
     )
 
 
@@ -172,6 +189,125 @@ def mark_reflected(state: dict[str, Any], verdict: dict[str, Any]) -> None:
 
 def project_root_hash(project_root: str) -> str:
     return f"{os.path.basename(os.path.abspath(project_root))}:{os.path.abspath(project_root)}"
+
+
+def stamp_data_envelopes(config: Any) -> dict[str, int]:
+    result = {"lessons": 0, "verdicts": 0, "traces": 0, "files_changed": 0}
+    lesson_path = Path(config.data_root, "lessons", "lessons.jsonl")
+    if lesson_path.exists():
+        changed = _stamp_file(
+            lesson_path,
+            lambda row: _stamp_lesson_row(row, config),
+        )
+        if changed:
+            result["files_changed"] += 1
+        result["lessons"] = len(read_jsonl(lesson_path))
+
+    verdicts_dir = Path(config.data_root, "verdicts")
+    if verdicts_dir.exists():
+        for path in sorted(verdicts_dir.glob("*.jsonl")):
+            changed = _stamp_file(
+                path,
+                lambda row: _stamp_verdict_row(row, config),
+            )
+            if changed:
+                result["files_changed"] += 1
+            result["verdicts"] += len(read_jsonl(path))
+    traces_dir = Path(config.data_root, "traces")
+    if traces_dir.exists():
+        for path in sorted(traces_dir.glob("*.jsonl")):
+            changed = _stamp_file(
+                path,
+                lambda row: _stamp_trace_row(row, config),
+            )
+            if changed:
+                result["files_changed"] += 1
+            result["traces"] += len(read_jsonl(path))
+    return result
+
+
+def validate_data_envelopes(config: Any) -> dict[str, Any]:
+    issues: list[str] = []
+    counts = {"lessons": 0, "verdicts": 0, "traces": 0}
+    lesson_path = Path(config.data_root, "lessons", "lessons.jsonl")
+    for idx, row in enumerate(read_jsonl(lesson_path), start=1):
+        counts["lessons"] += 1
+        for issue in validate_envelope(row, expected_type="lesson"):
+            issues.append(f"{lesson_path}:{idx}: {issue}")
+
+    verdicts_dir = Path(config.data_root, "verdicts")
+    if verdicts_dir.exists():
+        for path in sorted(verdicts_dir.glob("*.jsonl")):
+            for idx, row in enumerate(read_jsonl(path), start=1):
+                counts["verdicts"] += 1
+                for issue in validate_envelope(row, expected_type="verdict"):
+                    issues.append(f"{path}:{idx}: {issue}")
+    traces_dir = Path(config.data_root, "traces")
+    if traces_dir.exists():
+        for path in sorted(traces_dir.glob("*.jsonl")):
+            for idx, row in enumerate(read_jsonl(path), start=1):
+                counts["traces"] += 1
+                for issue in validate_envelope(row, expected_type="trace"):
+                    issues.append(f"{path}:{idx}: {issue}")
+    return {"ok": not issues, "issues": issues, "counts": counts}
+
+
+def _stamp_file(path: Path, stamp_row) -> bool:
+    rows = read_jsonl(path)
+    stamped = [stamp_row(dict(row)) for row in rows]
+    if stamped != rows:
+        write_jsonl(path, stamped)
+        return True
+    return False
+
+
+def _stamp_lesson_row(row: dict[str, Any], config: Any) -> dict[str, Any]:
+    row.setdefault("cip_schema_version", CIP_SCHEMA_VERSION)
+    row.setdefault("tenant_id", config.tenant_id)
+    row.setdefault("function", config.default_function)
+    row.setdefault("type", "lesson")
+    row.setdefault("sensitivity", config.default_sensitivity)
+    row.setdefault("outcome_link", None)
+    row.setdefault("permitted_uses", default_permitted_uses("lesson"))
+    row.setdefault("provenance", _lesson_provenance(row))
+    return row
+
+
+def _stamp_verdict_row(row: dict[str, Any], config: Any) -> dict[str, Any]:
+    row.setdefault("cip_schema_version", CIP_SCHEMA_VERSION)
+    row.setdefault("tenant_id", config.tenant_id)
+    row.setdefault("function", config.default_function)
+    row.setdefault("type", "verdict")
+    row.setdefault("sensitivity", config.default_sensitivity)
+    row.setdefault("source_file", "")
+    row.setdefault("permitted_uses", default_permitted_uses("verdict"))
+    row["outcome_link"] = derive_outcome_link(
+        source_file=str(row.get("source_file") or "manual"),
+        story=str(row.get("story") or ""),
+        ac=str(row.get("ac") or ""),
+        run_id=str(row.get("run_id") or ""),
+    )
+    row.setdefault("provenance", default_provenance("packet-orchestration", "ingested"))
+    return row
+
+
+def _stamp_trace_row(row: dict[str, Any], config: Any) -> dict[str, Any]:
+    row.setdefault("cip_schema_version", CIP_SCHEMA_VERSION)
+    row.setdefault("tenant_id", config.tenant_id)
+    row.setdefault("function", config.default_function)
+    row.setdefault("type", "trace")
+    row.setdefault("sensitivity", config.default_sensitivity)
+    row.setdefault("outcome_link", None)
+    row.setdefault("permitted_uses", default_permitted_uses("trace"))
+    row.setdefault("provenance", default_provenance("packet-orchestration", "captured"))
+    return row
+
+
+def _lesson_provenance(row: dict[str, Any]) -> dict[str, str]:
+    evidence = row.get("evidence") or []
+    if any(str(item).startswith("seed:") for item in evidence):
+        return default_provenance("cll-seed", "seeded")
+    return default_provenance("cll-reflect", "derived")
 
 
 def _parse_record_timestamp(timestamp: str) -> datetime | None:

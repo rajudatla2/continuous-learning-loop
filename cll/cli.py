@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from cll.config import load_config, repo_root, write_example_config
+from cll.publish import DEFAULT_PUBLISHER_TOKEN_ENV
 from cll.store import ensure_data_dirs
 
 
@@ -40,8 +41,17 @@ def main(argv: list[str] | None = None) -> int:
     eval_p.add_argument("suite")
     eval_p.add_argument("--stories", nargs="+", required=True)
 
-    eval_run_p = sub.add_parser("eval-replay", help="Replay a frozen eval suite (structural baseline)")
+    eval_run_p = sub.add_parser("eval-replay", help="Replay a frozen eval suite and score retrieval/gate metrics")
     eval_run_p.add_argument("suite")
+    eval_run_p.add_argument("--publish", action="store_true", help="Publish this suite's scorecard to GBrain")
+    eval_run_p.add_argument("--dry-run-publish", action="store_true", help="Plan scorecard publish without writing")
+    eval_run_p.add_argument("--manifest", help="Path to publish manifest JSON")
+    eval_run_p.add_argument("--mcp-url", help="GBrain MCP URL")
+    eval_run_p.add_argument(
+        "--token-env",
+        default=DEFAULT_PUBLISHER_TOKEN_ENV,
+        help="Environment variable containing the publisher bearer token",
+    )
 
     triage_p = sub.add_parser("triage", help="Assign failure_cause to a held UAT verdict")
     triage_p.add_argument("run_id")
@@ -62,7 +72,22 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
 
-    sub.add_parser("doctor", help="Validate config and data directories")
+    sub.add_parser("doctor", help="Validate config, data directories, and CIP envelopes")
+    sub.add_parser("stamp-envelope", help="Backfill CIP envelope fields on existing lessons/verdicts")
+    publish_p = sub.add_parser("publish", help="Publish approved CLL records to GBrain")
+    publish_p.add_argument("--dry-run", action="store_true")
+    publish_p.add_argument("--kind", choices=["all", "lessons", "closeouts", "scorecards"], default="all")
+    publish_p.add_argument("--limit", type=int)
+    publish_p.add_argument("--suite", help="Only publish one eval scorecard suite (with --kind scorecards)")
+    publish_p.add_argument("--item-id", help="Only publish one item id, manifest key, or slug")
+    publish_p.add_argument("--manifest", help="Path to publish manifest JSON")
+    publish_p.add_argument("--retract", help="Retract a published item id or slug")
+    publish_p.add_argument("--mcp-url", help="GBrain MCP URL")
+    publish_p.add_argument(
+        "--token-env",
+        default=DEFAULT_PUBLISHER_TOKEN_ENV,
+        help="Environment variable containing the publisher bearer token",
+    )
 
     args = parser.parse_args(argv)
     config = load_config(args.config)
@@ -91,11 +116,34 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "eval-freeze":
         return cmd_eval_freeze(config, args.suite, args.stories)
     if args.command == "eval-replay":
-        return cmd_eval_replay(config, args.suite)
+        return cmd_eval_replay(
+            config,
+            args.suite,
+            publish_scorecard=args.publish,
+            dry_run_publish=args.dry_run_publish,
+            manifest=args.manifest,
+            mcp_url=args.mcp_url,
+            token_env=args.token_env,
+        )
     if args.command == "triage":
         return cmd_triage(config, args.run_id, args.story, args.ac, args.cause)
     if args.command == "doctor":
         return cmd_doctor(config)
+    if args.command == "stamp-envelope":
+        return cmd_stamp_envelope(config)
+    if args.command == "publish":
+        return cmd_publish(
+            config,
+            dry_run=args.dry_run,
+            kind=args.kind,
+            limit=args.limit,
+            suite=args.suite,
+            item_id=args.item_id,
+            manifest=args.manifest,
+            retract=args.retract,
+            mcp_url=args.mcp_url,
+            token_env=args.token_env,
+        )
     return 1
 
 
@@ -178,12 +226,40 @@ def cmd_eval_freeze(config, suite: str, stories: list[str]) -> int:
     return 0
 
 
-def cmd_eval_replay(config, suite: str) -> int:
+def cmd_eval_replay(
+    config,
+    suite: str,
+    *,
+    publish_scorecard: bool,
+    dry_run_publish: bool,
+    manifest: str | None,
+    mcp_url: str | None,
+    token_env: str,
+) -> int:
     from cll.evals import replay_suite
 
     result = replay_suite(config, suite)
+    if publish_scorecard or dry_run_publish:
+        from cll.governance import GovernanceError
+        from cll.publish import PublishError, publish
+
+        try:
+            publish_result = publish(
+                config,
+                dry_run=dry_run_publish,
+                kind="scorecards",
+                scorecard_suite=suite,
+                manifest_path=manifest,
+                mcp_url=mcp_url,
+                token_env=token_env,
+            )
+        except (GovernanceError, PublishError, ValueError) as exc:
+            print(json.dumps({"error": str(exc), "replay": result}, indent=2), file=sys.stderr)
+            return 2
+        result["publish_result"] = publish_result
     print(json.dumps(result, indent=2))
-    return 0
+    publish_errors = result.get("publish_result", {}).get("errors", [])
+    return 0 if not publish_errors else 1
 
 
 def cmd_triage(config, run_id: str, story: str, ac: str, cause: str) -> int:
@@ -199,6 +275,9 @@ def cmd_triage(config, run_id: str, story: str, ac: str, cause: str) -> int:
 
 
 def cmd_doctor(config) -> int:
+    from cll.governance import governance_doctor
+    from cll.store import validate_data_envelopes
+
     issues = []
     if not config.project_root:
         issues.append("project_root is empty")
@@ -210,6 +289,12 @@ def cmd_doctor(config) -> int:
     for sub in ("traces", "verdicts", "lessons", "evals"):
         if not Path(config.data_root, sub).exists():
             issues.append(f"missing data dir: {config.data_root}/{sub}")
+    envelope = validate_data_envelopes(config)
+    for issue in envelope["issues"]:
+        issues.append(f"envelope: {issue}")
+    governance = governance_doctor(config)
+    for issue in governance["issues"]:
+        issues.append(f"governance: {issue}")
     if issues:
         print("CLL doctor: FAIL")
         for issue in issues:
@@ -224,7 +309,63 @@ def cmd_doctor(config) -> int:
             "data_root": config.data_root,
             "reflection_mode": config.reflection_mode,
             "top_k": config.top_k,
+            "envelope": "ok",
+            "envelope_counts": envelope["counts"],
+            "governance": "ok",
+            "governance_policy": governance["policy"].to_summary(),
+            "governance_checks": governance["checks"],
         },
         indent=2,
     ))
     return 0
+
+
+def cmd_stamp_envelope(config) -> int:
+    from cll.store import stamp_data_envelopes, validate_data_envelopes
+
+    ensure_data_dirs(config.data_root)
+    result = stamp_data_envelopes(config)
+    envelope = validate_data_envelopes(config)
+    payload = {
+        **result,
+        "envelope": "ok" if envelope["ok"] else "fail",
+        "issues": envelope["issues"][:20],
+    }
+    print(json.dumps(payload, indent=2))
+    return 0 if envelope["ok"] else 1
+
+
+def cmd_publish(
+    config,
+    *,
+    dry_run: bool,
+    kind: str,
+    limit: int | None,
+    suite: str | None,
+    item_id: str | None,
+    manifest: str | None,
+    retract: str | None,
+    mcp_url: str | None,
+    token_env: str,
+) -> int:
+    from cll.governance import GovernanceError
+    from cll.publish import PublishError, publish
+
+    try:
+        result = publish(
+            config,
+            dry_run=dry_run,
+            kind=kind,
+            limit=limit,
+            item_id=item_id,
+            scorecard_suite=suite,
+            manifest_path=manifest,
+            retract=retract,
+            mcp_url=mcp_url,
+            token_env=token_env,
+        )
+    except (GovernanceError, PublishError, ValueError) as exc:
+        print(json.dumps({"error": str(exc)}, indent=2), file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2))
+    return 0 if not result.get("errors") else 1
