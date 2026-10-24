@@ -19,7 +19,7 @@ from cll.governance import (
     validate_governance_policy,
 )
 from cll.models import CIP_SCHEMA_VERSION, SCHEMA_VERSION, CLLConfig, utc_now, validate_envelope
-from cll.store import load_all_jsonl, load_json_state, load_lessons, save_json_state
+from cll.store import lesson_lifecycle, load_all_jsonl, load_json_state, load_lessons, save_json_state
 
 
 MANIFEST_SCHEMA_VERSION = 1
@@ -37,6 +37,9 @@ class Publisher(Protocol):
         ...
 
     def put_page(self, slug: str, content: str) -> None:
+        ...
+
+    def get_page(self, slug: str) -> dict[str, Any]:
         ...
 
     def delete_page(self, slug: str) -> None:
@@ -60,10 +63,11 @@ class McpHttpPublisher:
         self.url = url
         self.token = token
         self._request_id = 0
+        self.identity = {}
 
     def verify_identity(self, expected_client_name: str) -> dict[str, Any]:
         identity = self._call_tool("whoami", {})
-        client_name = identity.get("client_name")
+        client_name = identity.get("actor_id") or identity.get("client_name")
         if client_name != expected_client_name:
             raise PublishError(
                 f"MCP client must be {expected_client_name!r}, got {client_name!r}"
@@ -71,10 +75,14 @@ class McpHttpPublisher:
         scopes = set(identity.get("scopes") or [])
         if "write" not in scopes:
             raise PublishError(f"MCP client {client_name!r} does not have write scope")
+        self.identity = identity
         return identity
 
     def put_page(self, slug: str, content: str) -> None:
         self._call_tool("put_page", {"slug": slug, "content": content})
+
+    def get_page(self, slug: str) -> dict[str, Any]:
+        return self._call_tool("get_page", {"slug": slug})
 
     def delete_page(self, slug: str) -> None:
         self._call_tool("delete_page", {"slug": slug})
@@ -87,6 +95,8 @@ class McpHttpPublisher:
                 "arguments": arguments,
             },
         )
+        if result.get("isError"):
+            raise PublishError("MCP tool rejected the operation")
         content = result.get("content") or []
         if content and isinstance(content, list):
             first = content[0]
@@ -114,17 +124,16 @@ class McpHttpPublisher:
             data=payload,
             method="POST",
             headers={
-                "Authorization": f"Bearer {self.token}",
+                **({"Authorization": f"Bearer {self.token}"} if self.token else {}),
                 "Content-Type": "application/json",
                 "Accept": "application/json, text/event-stream",
             },
         )
         try:
-            with request.urlopen(req, timeout=30) as response:
+            with request.build_opener(request.ProxyHandler({}), _NoRedirect()).open(req, timeout=30) as response:
                 raw = response.read().decode("utf-8")
         except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:500]
-            raise PublishError(f"MCP HTTP {exc.code} calling {method}: {detail}") from exc
+            raise PublishError(f"MCP HTTP {exc.code} calling {method}") from exc
         except URLError as exc:
             raise PublishError(f"MCP connection failed calling {method}: {exc}") from exc
         message = _parse_mcp_response(raw)
@@ -233,6 +242,7 @@ def publish(
             token_env=token_env,
         )
         try:
+            _verify_source(active_publisher, page.target_source)
             active_publisher.put_page(page.slug, page.content)
         except Exception as exc:  # pragma: no cover - real transport failure shape varies.
             result["errors"].append(f"put {page.slug}: {exc}")
@@ -260,6 +270,7 @@ def publish(
             token_env=token_env,
         )
         try:
+            _verify_source(active_publisher, target_source)
             active_publisher.delete_page(slug)
         except Exception as exc:  # pragma: no cover - real transport failure shape varies.
             result["errors"].append(f"delete {slug}: {exc}")
@@ -292,7 +303,13 @@ def _build_publish_pages(
     pages: list[PublishPage] = []
     refused: list[dict[str, Any]] = []
     if kind in {"all", "lessons"}:
-        for lesson in load_lessons(config.data_root):
+        lessons = load_lessons(config.data_root)
+        lifecycle = lesson_lifecycle(lessons)
+        if not lifecycle['ok']:
+            raise PublishError('invalid lesson lifecycle: ' + '; '.join(lifecycle['issues']))
+        for lesson in lessons:
+            if lesson.lesson_id not in lifecycle['current_lesson_ids']:
+                continue
             record = lesson.to_dict()
             if not _active_lesson(record):
                 continue
@@ -776,6 +793,7 @@ def _retract_one(
             token_env=token_env,
         )
         try:
+            _verify_source(active_publisher, target_source)
             active_publisher.delete_page(slug)
         except Exception as exc:  # pragma: no cover - real transport failure shape varies.
             result["errors"].append(f"delete {slug}: {exc}")
@@ -808,6 +826,13 @@ def _publisher_for_identity(
 
 
 def _publisher_from_env(expected_client_name: str, *, mcp_url: str | None, token_env: str) -> McpHttpPublisher:
+    endpoint = (mcp_url or os.environ.get(DEFAULT_MCP_URL_ENV, "")).strip()
+    from urllib.parse import urlsplit
+    parsed = urlsplit(endpoint)
+    if parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"} and parsed.path == "/mcp" and not parsed.username and not parsed.query and not parsed.fragment:
+        return McpHttpPublisher(url=endpoint, token="")
+    if parsed.scheme != "https" or parsed.username or parsed.query or parsed.fragment:
+        raise PublishError("publisher requires an HTTPS endpoint or a dedicated loopback /mcp proxy")
     token = ""
     checked_envs: list[str] = []
     identity_token_env = _publisher_token_env(expected_client_name)
@@ -907,3 +932,15 @@ def _parse_mcp_response(raw: str) -> dict[str, Any]:
         raise PublishError(f"Could not parse MCP response: {text[:200]}")
     parsed = json.loads(data_lines[-1])
     return parsed if isinstance(parsed, dict) else {"value": parsed}
+
+
+class _NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise PublishError('MCP redirect refused')
+
+
+def _verify_source(publisher, expected):
+    if isinstance(publisher, McpHttpPublisher):
+        source = publisher.identity.get('source_id')
+        if source != expected:
+            raise PublishError('publisher source does not match governed target')

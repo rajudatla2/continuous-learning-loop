@@ -73,6 +73,116 @@ def load_lessons(data_root: str) -> list[Lesson]:
     return list(by_id.values())
 
 
+def lesson_lifecycle(lessons: list[Lesson]) -> dict[str, Any]:
+    """Return current lesson ids and fail-closed lineage/lifecycle diagnostics."""
+    by_id = {lesson.lesson_id: lesson for lesson in lessons}
+    issues: list[str] = []
+    approved_active = {
+        lesson.lesson_id
+        for lesson in lessons
+        if _lesson_is_current_eligible(lesson)
+    }
+
+    for lesson in lessons:
+        if lesson.status not in {"approved", "proposed", "retired", "rejected"}:
+            issues.append(f"{lesson.lesson_id}: unsupported status {lesson.status!r}")
+        if lesson.lesson_id in lesson.supersedes:
+            issues.append(f"{lesson.lesson_id}: cannot supersede itself")
+        for target in lesson.supersedes:
+            if target not in by_id:
+                issues.append(f"{lesson.lesson_id}: supersedes missing lesson {target}")
+
+    graph = {
+        lesson.lesson_id: [target for target in lesson.supersedes if target in by_id]
+        for lesson in lessons
+    }
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def visit(node: str) -> None:
+        if node in visiting:
+            issues.append(f"{node}: supersedes relationship contains a cycle")
+            return
+        if node in visited:
+            return
+        visiting.add(node)
+        for target in graph.get(node, []):
+            visit(target)
+        visiting.remove(node)
+        visited.add(node)
+
+    for lesson_id in graph:
+        visit(lesson_id)
+
+    superseded = {
+        target
+        for lesson in lessons
+        if lesson.lesson_id in approved_active
+        for target in lesson.supersedes
+    }
+    current_ids = approved_active - superseded
+
+    # A connected lineage may have only one approved, current leaf.
+    undirected: dict[str, set[str]] = {lesson_id: set() for lesson_id in by_id}
+    for source, targets in graph.items():
+        for target in targets:
+            undirected[source].add(target)
+            undirected[target].add(source)
+    seen: set[str] = set()
+    for start in undirected:
+        if start in seen:
+            continue
+        stack = [start]
+        component: set[str] = set()
+        while stack:
+            node = stack.pop()
+            if node in component:
+                continue
+            component.add(node)
+            stack.extend(undirected[node] - component)
+        seen.update(component)
+        current = sorted(component & current_ids)
+        if len(current) > 1:
+            issues.append(
+                "lineage has multiple current approved lessons: " + ", ".join(current)
+            )
+
+    normalized: dict[str, list[str]] = {}
+    for lesson in lessons:
+        if lesson.lesson_id not in current_ids:
+            continue
+        key = json.dumps([lesson.tenant_id, lesson.function, lesson.scope, " ".join(lesson.lesson.lower().split())], sort_keys=True)
+        normalized.setdefault(key, []).append(lesson.lesson_id)
+    for duplicate_ids in normalized.values():
+        if len(duplicate_ids) > 1:
+            issues.append(
+                "duplicate current approved lessons without relationship disposition: "
+                + ", ".join(sorted(duplicate_ids))
+            )
+
+    return {
+        "ok": not issues,
+        "issues": sorted(set(issues)),
+        "current_lesson_ids": sorted(current_ids),
+        "inactive_lesson_ids": sorted(set(by_id) - current_ids),
+    }
+
+
+def _lesson_is_current_eligible(lesson: Lesson) -> bool:
+    if lesson.status != "approved" or lesson.suppressed:
+        return False
+    if not lesson.expires_at:
+        return True
+    try:
+        normalized = lesson.expires_at.replace("Z", "+00:00")
+        expires = datetime.fromisoformat(normalized)
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) <= expires
+    except ValueError:
+        return False
+
+
 def _lesson_from_row(row: dict[str, Any]) -> Lesson:
     return Lesson(
         schema_version=row.get("schema_version", SCHEMA_VERSION),
@@ -89,6 +199,9 @@ def _lesson_from_row(row: dict[str, Any]) -> Lesson:
         expires_at=row.get("expires_at"),
         suppressed=bool(row.get("suppressed", False)),
         supersedes=list(row.get("supersedes", [])),
+        approval_disposition=str(row.get("approval_disposition", "")),
+        related_lessons=list(row.get("related_lessons", [])),
+        approval=dict(row.get("approval") or {}),
         cip_schema_version=row.get("cip_schema_version", CIP_SCHEMA_VERSION),
         tenant_id=row.get("tenant_id", ""),
         function=row.get("function", ""),
@@ -136,7 +249,16 @@ def load_json_state(path: str) -> dict[str, Any]:
 def save_json_state(path: str, state: dict[str, Any]) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(state, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
+    fd, name = tempfile.mkstemp(dir=p.parent, suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(json.dumps(state, indent=2, ensure_ascii=True) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(name, p)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
 
 
 def load_ingest_state(path: str) -> dict[str, Any]:

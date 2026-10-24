@@ -3,11 +3,7 @@
 
 export CIP_TENANT_ID="acme"
 export CIP_PUBLISHER_IDENTITY="acme-cip-publisher"
-export CIP_TARGET_SOURCES="acme-eng,acme-ops,acme-support,acme-product"
-export GBRAIN_MCP_URL="https://your-gbrain.example/mcp"
-export GBRAIN_REMOTE_TOKEN_CIP_PUBLISHER="replace-with-company-publisher-token"
-# For multi-source publishing, prefer identity-specific token env vars.
-export GBRAIN_REMOTE_TOKEN_acme_cip_publisher="replace-with-acme-eng-publisher-token"
-export GBRAIN_REMOTE_TOKEN_acme_ops_cip_publisher="replace-with-acme-ops-publisher-token"
-export GBRAIN_REMOTE_TOKEN_acme_support_cip_publisher="replace-with-acme-support-publisher-token"
-export GBRAIN_REMOTE_TOKEN_acme_product_cip_publisher="replace-with-acme-product-publisher-token"
+export CIP_TARGET_SOURCES="acme-eng"
+export GBRAIN_MCP_URL="http://127.0.0.1:8878/mcp"
+# Dedicated curator proxy; ordinary agents use their own source-pinned proxies.
+# Configure server identity and grants before publishing. No bearer belongs here.

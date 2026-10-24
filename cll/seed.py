@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from cll.locking import locked_store
 
 from cll.confidence import compute_confidence
 from cll.models import CLLConfig, Lesson, SCHEMA_VERSION, default_provenance, utc_now
 from cll.store import load_lessons, next_lesson_id, save_lesson
 
 
+@locked_store
 def seed_from_paths(config: CLLConfig, paths: list[str | Path]) -> dict[str, int]:
     counts = {"files": 0, "lessons": 0, "skipped": 0}
     existing_text = {lesson.lesson.strip().lower() for lesson in load_lessons(config.data_root)}
@@ -53,7 +55,7 @@ def _seed_file(
                 "paths": entry.get("paths", _infer_paths(entry["lesson"], config)),
             },
             triggers_on=entry.get("triggers_on", _infer_triggers(entry["lesson"])),
-            status="approved",
+            status="proposed",
             confidence=compute_confidence(1, utc_now()),
             last_seen=utc_now(),
             expires_at=None,

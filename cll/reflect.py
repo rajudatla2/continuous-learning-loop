@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from cll.locking import locked_store
 from typing import Any
 
 from cll.adapters.distiller_base import LessonDistiller, ManualDistiller
-from cll.adapters.distiller_claude import ClaudeDistiller
 from cll.confidence import compute_confidence, distinct_run_count
 from cll.models import CLLConfig, Lesson, SCHEMA_VERSION, default_provenance, utc_now
 from cll.store import (
@@ -33,8 +33,6 @@ def get_distiller(config: CLLConfig, *, provider: str | None = None) -> LessonDi
     mode = provider or config.reflection_mode
     if mode == "manual":
         return ManualDistiller()
-    if mode == "claude":
-        return ClaudeDistiller()
     if config.local_only:
         return ManualDistiller()
     raise NotImplementedError(
@@ -60,6 +58,7 @@ def route_verdict(verdict: dict[str, Any]) -> tuple[str, bool]:
     return ("hold", False)
 
 
+@locked_store
 def reflect(config: CLLConfig, *, provider: str | None = None) -> dict[str, Any]:
     distiller = get_distiller(config, provider=provider)
     reflect_state = load_reflect_state(config.reflect_state_file)
@@ -92,7 +91,7 @@ def reflect(config: CLLConfig, *, provider: str | None = None) -> dict[str, Any]
             mark_reflected(reflect_state, verdict)
             continue
 
-        matched = _find_similar(existing, lesson_text)
+        matched = _find_similar([item for item in existing if item.status == "proposed"], lesson_text)
         if matched:
             run_id = verdict.get("run_id", "")
             if run_id and run_id not in matched.evidence:
@@ -106,9 +105,6 @@ def reflect(config: CLLConfig, *, provider: str | None = None) -> dict[str, Any]
             occurrences = distinct_run_count(matched.evidence)
             matched.confidence = compute_confidence(occurrences, matched.last_seen)
             matched.last_seen = utc_now()
-            if matched.status == "proposed" and occurrences >= config.promotion_threshold:
-                matched.status = "approved"
-                promoted += 1
             save_lesson(config.data_root, matched)
             mark_reflected(reflect_state, verdict)
             continue

@@ -8,12 +8,12 @@ data_root: ./data
 governance_file: ./config/governance.yaml
 
 top_k: 5
-reflection_mode: manual   # manual (implemented) | claude (stub→manual) | local/openai/gemini (planned)
+reflection_mode: manual   # deterministic local reflection; no hosted model required
 local_only: true
 tenant_id: my-company
 default_function: eng
 default_sensitivity: internal
-promotion_threshold: 3
+promotion_threshold: 3  # legacy compatibility; recurrence never approves
 trace_retention_days: 90
 
 default_service: my-project

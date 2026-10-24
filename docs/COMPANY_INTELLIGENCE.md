@@ -20,7 +20,7 @@ work packets / incidents / closeouts
   -> cll reflect / triage
   -> cll retrieve before future work
   -> cll eval-freeze / eval-replay scorecards
-  -> governed cll publish to GBrain
+  -> frozen consensus review and verified promotion to GBrain
 ```
 
 CLL is the local evidence and lesson engine. GBrain is the durable shared
@@ -33,16 +33,11 @@ A typical company setup uses one GBrain backend with separate sources:
 
 ```text
 agent-working-memory:
-  codex
-  claude-code
-  grok
-  hermes
-
-curated-company-intelligence:
-  acme-eng
-  acme-ops
-  acme-support
-  acme-product
+  machine-runtime (one shared workload identity per machine)
+curated-lessons:
+  engineering, operations, support, product (installation-selected names)
+reference-context:
+  indexed-code, factory-projections
 ```
 
 Normal agents should be read consumers of curated sources. Publisher identities
@@ -68,7 +63,7 @@ Then edit:
 
 - `config/cll.yaml`: local paths, packet layout, service globs
 - `config/governance.yaml`: source mappings, sensitivity rules, publisher grants
-- `provisioning/gbrain/env.example.sh`: copied to an untracked secret env file
+- `provisioning/gbrain/env.example.sh`: copied to an untracked local file containing the curator proxy URL
 
 Run the health check:
 
@@ -141,3 +136,6 @@ Add functions one at a time. Each function needs:
 - at least one live proof that retrieval changed a future outcome
 
 See `docs/GOVERNANCE_MODEL.md` and `docs/MEASUREMENT.md`.
+
+All local models share the machine endpoint and authentication profile.
+See [GBrain setup](GBRAIN_SETUP.md) and [the governed learning lifecycle](SOFTWARE_FACTORY.md).

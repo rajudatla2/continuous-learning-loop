@@ -260,46 +260,9 @@ def render_governance_yaml(
                 f"      - {_yaml_scalar(source)}",
             ]
         )
-    lines.extend(
-        [
-            "  codex:",
-            "    read:",
-        ]
-    )
+    lines.extend(['  machine-runtime:', '    read:'])
     lines.extend(f"      - {_yaml_scalar(source)}" for source in sources)
-    lines.extend(
-        [
-            "    write: []",
-            "  claude-code:",
-            "    read:",
-        ]
-    )
-    lines.extend(f"      - {_yaml_scalar(source)}" for source in sources)
-    lines.extend(
-        [
-            "    write: []",
-            "  grok:",
-            "    read:",
-        ]
-    )
-    lines.extend(f"      - {_yaml_scalar(source)}" for source in sources)
-    lines.extend(
-        [
-            "    write: []",
-            "  hermes:",
-            "    read:",
-        ]
-    )
-    lines.extend(f"      - {_yaml_scalar(source)}" for source in sources)
-    lines.extend(
-        [
-            "    write: []",
-            "  ops-agent:",
-            "    read:",
-        ]
-    )
-    lines.extend(f"      - {_yaml_scalar(source)}" for source in sources)
-    lines.extend(["    write: []", ""])
+    lines.extend(['    write: []', ''])
     return "\n".join(lines)
 
 
@@ -324,7 +287,7 @@ def render_seed_readme(company_name: str) -> str:
         [
             f"# {company_name} CLL Seeds",
             "",
-            "Place company-approved seed lesson markdown here.",
+            "Place candidate lesson markdown here; imports remain proposed until consensus.",
             "Do not store secrets, customer records, or raw private transcripts in this folder.",
             "",
         ]
@@ -358,10 +321,9 @@ def render_gbrain_env_example(
             f"export CIP_TENANT_ID={json.dumps(tenant_id)}",
             f"export CIP_PUBLISHER_IDENTITY={json.dumps(publisher_identity)}",
             f"export CIP_TARGET_SOURCES={json.dumps(sources)}",
-            "export GBRAIN_MCP_URL=\"https://your-gbrain.example/mcp\"",
-            "export GBRAIN_REMOTE_TOKEN_CIP_PUBLISHER=\"replace-with-company-publisher-token\"",
-            "# For multi-source publishing, prefer identity-specific token env vars.",
-            *_publisher_env_example_lines(tenant_id, target_sources),
+            'export GBRAIN_MCP_URL="http://127.0.0.1:8878/mcp"',
+            "# Dedicated curator proxy; ordinary agents use their own source-pinned proxies.",
+            "# Configure server identity and grants before publishing. No bearer belongs here.",
             "",
         ]
     )

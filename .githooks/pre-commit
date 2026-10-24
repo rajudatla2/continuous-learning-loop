@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Pre-commit gate: secret-scan then neutrality. Any failure blocks the commit.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+bash "$ROOT/scripts/secret-scan.sh"
+bash "$ROOT/scripts/check-neutrality.sh"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "continuous-learning-loop"
-version = "0.1.0"
+version = "0.2.0"
 description = "Portable capture-reflect-feed-forward loop for coding agents"
 readme = "README.md"
 license = "MIT"
@@ -26,3 +26,6 @@ include = ["cll*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+cll = ["templates/*.yaml"]

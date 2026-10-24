@@ -26,7 +26,7 @@ from cll.store import (
     write_jsonl,
 )
 
-PHASE5_CLAUDE_REVIEW_STATUS = "phase5-claude-review-status.json"
+PHASE5_REVIEW_STATUS = "phase5-review-status.json"
 
 
 def ingest_packets(
@@ -94,7 +94,7 @@ def ingest_sprint_packets(
         story_status = _load_json(story_dir / config.artifacts.story_status) or {}
         uat_status = _load_json(story_dir / config.artifacts.uat_status)
         review_status = _load_json(story_dir / config.artifacts.code_review_status) or sprint_review
-        phase5_review_status = _load_json(story_dir / PHASE5_CLAUDE_REVIEW_STATUS)
+        phase5_review_status = _load_json(story_dir / PHASE5_REVIEW_STATUS)
         uat_md = story_dir / config.artifacts.uat_narrative
         uat_md_text = uat_md.read_text(encoding="utf-8") if uat_md.exists() else ""
 
@@ -219,7 +219,7 @@ def _story_source_files(config: CLLConfig, sprint_dir: Path, story_key: str) -> 
         story_dir / config.artifacts.story_status,
         story_dir / config.artifacts.uat_narrative,
         story_dir / config.artifacts.code_review_status,
-        story_dir / PHASE5_CLAUDE_REVIEW_STATUS,
+        story_dir / PHASE5_REVIEW_STATUS,
         _ac_tracker_path(config, story_key),
     ]
     return [path for path in paths if path != Path("__missing__")]

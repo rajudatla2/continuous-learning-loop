@@ -93,7 +93,7 @@ Normal agents should be read-only consumers:
 
 ```yaml
 source_grants:
-  codex:
+  machine-runtime:
     read: [acme-eng, acme-ops, acme-support, acme-product]
     write: []
 ```
@@ -123,9 +123,12 @@ Use CLL as a governed promotion pipeline:
 1. Capture a trace or verdict.
 2. Triage failures.
 3. Reflect lessons.
-4. Review proposed lessons.
-5. Approve only lessons with clear scope and evidence.
-6. Publish approved lessons or scorecards with a publisher identity.
+4. Freeze the evidence files and complete learning payload.
+5. Bind exact approvals from three distinct runtime systems and sessions to both digests.
+6. Run `promote-consensus` and require the publication/readback receipt.
+
+Imports and repeated occurrences never approve a lesson. See
+[the executable lifecycle](SOFTWARE_FACTORY.md) for review fields and conflict handling.
 
 Raw logs, secrets, customer data, and private transcripts should not be
 promoted to curated company intelligence.

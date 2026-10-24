@@ -79,7 +79,8 @@ def test_seed_and_retrieve(tmp_config: CLLConfig, tmp_path: Path):
     result = seed_from_paths(tmp_config, [lesson_file])
     assert result["lessons"] >= 1
 
-    lessons = retrieve_lessons(tmp_config, paths=["api-service/src/Foo.java"], tags=["api"])
+    assert retrieve_lessons(tmp_config, paths=["api-service/src/Foo.java"], tags=["api"]) == []
+    lessons = retrieve_lessons(tmp_config, paths=["api-service/src/Foo.java"], tags=["api"], include_proposed=True)
     assert lessons
     assert lessons[0].polarity == "anti-pattern"
     assert lessons[0].permitted_uses == ["retrieval"]
@@ -222,7 +223,7 @@ def test_packet_ingest_honors_function_and_sensitivity_override(tmp_config: CLLC
         ),
         encoding="utf-8",
     )
-    (story_dir / "gemini-uat-status.json").write_text(
+    (story_dir / "runtime-d-uat-status.json").write_text(
         json.dumps(
             {
                 "verdict": "PASS",
@@ -245,12 +246,12 @@ def test_packet_ingest_honors_function_and_sensitivity_override(tmp_config: CLLC
     assert verdicts[0]["sensitivity"] == "restricted"
 
 
-def test_packet_ingest_prefers_phase5_claude_review_status(tmp_config: CLLConfig):
+def test_packet_ingest_prefers_phase5_runtime_a_review_status(tmp_config: CLLConfig):
     sprint_dir = Path(tmp_config.orchestration_root) / "sprint-42"
     story_dir = sprint_dir / "stories" / "STORY-1"
     story_dir.mkdir(parents=True)
 
-    (story_dir / "gemini-uat-status.json").write_text(
+    (story_dir / "runtime-d-uat-status.json").write_text(
         json.dumps(
             {
                 "verdict": "PASS",
@@ -264,12 +265,12 @@ def test_packet_ingest_prefers_phase5_claude_review_status(tmp_config: CLLConfig
         json.dumps({"latest_commit": "new-sha", "uat_iteration": 2}),
         encoding="utf-8",
     )
-    (story_dir / "phase5-claude-review-status.json").write_text(
+    (story_dir / "phase5-review-status.json").write_text(
         json.dumps(
             {
                 "verdict": "APPROVED_WITH_CONDITIONS",
                 "uat_verdict": "fail",
-                "outcome_link": "packet:sprint-42:STORY-1:phase5-item-a:claude-review",
+                "outcome_link": "packet:sprint-42:STORY-1:phase5-item-a:runtime_a-review",
                 "app_commit": "new-sha",
                 "checked_at": "2026-06-22",
                 "ac_matrix": {
@@ -280,7 +281,7 @@ def test_packet_ingest_prefers_phase5_claude_review_status(tmp_config: CLLConfig
                 "finding": "Positive path was not browser-verified.",
                 "candidate_item_a_lesson": "Seed eligible staff before browser UAT.",
                 "artifacts": {
-                    "review_markdown": str(story_dir / "phase5-claude-review-20260622.md")
+                    "review_markdown": str(story_dir / "phase5-runtime_a-review-20260622.md")
                 },
             }
         ),
@@ -298,9 +299,9 @@ def test_packet_ingest_prefers_phase5_claude_review_status(tmp_config: CLLConfig
     assert by_ac["AC4"]["uat_verdict"] == "fail"
     assert by_ac["AC3"]["failure_cause"] == "missed_ac"
     assert by_ac["AC4"]["failure_cause"] == "missed_ac"
-    assert by_ac["AC4"]["outcome_link"] == "packet:sprint-42:STORY-1:phase5-item-a:claude-review"
+    assert by_ac["AC4"]["outcome_link"] == "packet:sprint-42:STORY-1:phase5-item-a:runtime_a-review"
     assert "Seed eligible staff before browser UAT" in by_ac["AC4"]["finding"]
-    assert by_ac["AC4"]["source_file"].endswith("phase5-claude-review-20260622.md")
+    assert by_ac["AC4"]["source_file"].endswith("phase5-runtime_a-review-20260622.md")
     assert by_ac["AC4"]["provenance"]["method"] == "phase5-review"
 
     traces = read_jsonl(Path(tmp_config.data_root, "traces", "sprint-42.jsonl"))
@@ -314,12 +315,12 @@ def test_phase5_repeat_prevention_status_feeds_replay_scorecard(tmp_config: CLLC
     story_a.mkdir(parents=True)
     story_b.mkdir(parents=True)
 
-    (story_a / "phase5-claude-review-status.json").write_text(
+    (story_a / "phase5-review-status.json").write_text(
         json.dumps(
             {
                 "verdict": "APPROVED_WITH_CONDITIONS",
                 "uat_verdict": "fail",
-                "outcome_link": "packet:sprint-42:STORY-A:phase5-item-a:claude-review",
+                "outcome_link": "packet:sprint-42:STORY-A:phase5-item-a:runtime_a-review",
                 "app_commit": "item-a-sha",
                 "checked_at": "2026-06-22",
                 "ac_matrix": {
@@ -332,12 +333,12 @@ def test_phase5_repeat_prevention_status_feeds_replay_scorecard(tmp_config: CLLC
         ),
         encoding="utf-8",
     )
-    (story_b / "phase5-claude-review-status.json").write_text(
+    (story_b / "phase5-review-status.json").write_text(
         json.dumps(
             {
                 "verdict": "APPROVED",
                 "uat_verdict": "pass",
-                "outcome_link": "packet:sprint-42:STORY-B:phase5-item-b:claude-review",
+                "outcome_link": "packet:sprint-42:STORY-B:phase5-item-b:runtime_a-review",
                 "app_commit": "item-b-sha",
                 "checked_at": "2026-06-22",
                 "ac_matrix": {
@@ -369,7 +370,7 @@ def test_phase5_repeat_prevention_status_feeds_replay_scorecard(tmp_config: CLLC
     assert item_a_second_fail["failure_cause"] == "missed_ac"
     assert repeat["uat_verdict"] == "pass"
     assert repeat["failure_cause"] == "missed_ac"
-    assert repeat["outcome_link"] == "packet:sprint-42:STORY-B:phase5-item-b:claude-review"
+    assert repeat["outcome_link"] == "packet:sprint-42:STORY-B:phase5-item-b:runtime_a-review"
 
     freeze_from_verdicts(tmp_config, "phase5-live", ["STORY-A", "STORY-B"])
     replay = replay_suite(tmp_config, "phase5-live")
@@ -384,7 +385,7 @@ def test_phase5_repeat_prevention_status_feeds_replay_scorecard(tmp_config: CLLC
 
 def test_outcome_link_uses_ac_identifier_only():
     assert derive_outcome_link(
-        source_file="/tmp/orchestration/sprints/sprint-1",
+        source_file="/example/orchestration/sprints/sprint-1",
         story="BOOK-1",
         ac="AC1: Ban Status colors + FLAGGED pulse",
         run_id="run_x",
@@ -611,7 +612,7 @@ def test_function_expansion_governance_blocks_by_source_and_sensitivity(tmp_conf
     }
 
     assert publisher_identity_for_source(policy, "operations") == "demo-ops-cip-publisher"
-    assert check_record_access(policy, ops_record, "codex", "retrieval") == []
+    assert check_record_access(policy, ops_record, "machine-runtime", "retrieval") == []
     assert check_source_access(policy, "engineering-only-agent", "operations", "read")
 
     customer_eval_record = {
@@ -888,7 +889,7 @@ def _write_ops_governance(tmp_path: Path) -> Path:
                 "      - operations",
                 "    write:",
                 "      - operations",
-                "  codex:",
+                "  machine-runtime:",
                 "    read:",
                 "      - engineering",
                 "      - operations",
@@ -997,7 +998,7 @@ def test_publish_plans_closeout_pages(tmp_config: CLLConfig):
 
 def test_publish_aggregates_closeout_rows_by_outcome_link(tmp_config: CLLConfig):
     verdicts_path = Path(tmp_config.data_root, "verdicts", "manual.jsonl")
-    shared = "packet:sprint-1:STORY-1:phase5-item-b:claude-review"
+    shared = "packet:sprint-1:STORY-1:phase5-item-b:runtime_a-review"
     rows = []
     for ac, verdict, finding in (
         ("AC1", "pass", "First AC passed."),
@@ -1062,7 +1063,7 @@ def test_publish_aggregates_closeout_rows_by_outcome_link(tmp_config: CLLConfig)
     written = publish(tmp_config, kind="closeouts", item_id=shared, manifest_path=manifest, publisher=fake)
     assert written["written"] == 1
     slug, content = fake.puts[0]
-    assert slug == "closeouts/cll-packet-sprint-1-story-1-phase5-item-b-claude-review"
+    assert slug == "closeouts/cll-packet-sprint-1-story-1-phase5-item-b-runtime-a-review"
     assert "Aggregated closeout for 2 verdict rows" in content
     assert "| AC1 | pass | unknown | First AC passed. |" in content
     assert "| phase5-repeat-prevention | pass | missed_ac | Repeat-prevention confirmed. |" in content
@@ -1220,7 +1221,7 @@ def test_triage_does_not_match_ac_prefix_siblings(tmp_config: CLLConfig):
     assert updated["AC10"] == "unknown"
 
 
-def test_promotion_on_third_occurrence(tmp_config: CLLConfig):
+def test_repetition_does_not_approve(tmp_config: CLLConfig):
     for run_id in ("run_001", "run_002", "run_003"):
         verdicts_path = Path(tmp_config.data_root, "verdicts", f"{run_id}.jsonl")
         verdicts_path.write_text(
@@ -1250,7 +1251,7 @@ def test_promotion_on_third_occurrence(tmp_config: CLLConfig):
 
     final = load_lessons(tmp_config.data_root)[0]
     assert distinct_run_count(final.evidence) == 3
-    assert final.status == "approved"
+    assert final.status == "proposed"
 
 
 def test_lesson_save_upserts_without_duplicates(tmp_config: CLLConfig):
@@ -1317,5 +1318,5 @@ def test_top_k_cap(tmp_config: CLLConfig, tmp_path: Path):
                 supersedes=[],
             ),
         )
-    lessons = retrieve_lessons(tmp_config, paths=["api-service/src/Foo.java"], tags=["api"])
+    lessons = retrieve_lessons(tmp_config, paths=["api-service/src/Foo.java"], tags=["api"], include_proposed=True)
     assert len(lessons) == tmp_config.top_k

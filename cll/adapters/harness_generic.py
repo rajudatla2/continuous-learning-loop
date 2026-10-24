@@ -16,8 +16,8 @@ from cll.store import append_jsonl, project_root_hash
 from cll.models import CIP_SCHEMA_VERSION, SCHEMA_VERSION, utc_now
 
 
-class ClaudeCodeHarnessAdapter:
-    """Optional enrichment adapter for Claude Code hook/wrapper integrations."""
+class GenericHarnessAdapter:
+    """Optional enrichment adapter for runtime hook/wrapper integrations."""
 
     def __init__(self, config: CLLConfig) -> None:
         self.config = config
@@ -36,7 +36,7 @@ class ClaudeCodeHarnessAdapter:
             "task": run.get("task", ""),
             "task_type": run.get("task_type", "feature"),
             "story": run.get("story", ""),
-            "coding_model": "claude-code",
+            "coding_model": run.get("coding_model", "unknown"),
             "review_model": run.get("review_model", "unknown"),
             "files_changed": run.get("files_changed", []),
             "retrieved_lessons": run.get("retrieved_lessons", []),
@@ -52,7 +52,7 @@ class ClaudeCodeHarnessAdapter:
             "sensitivity": self.config.default_sensitivity,
             "permitted_uses": ["retrieval"],
             "outcome_link": None,
-            "provenance": {"source": "cll", "author": "claude-code-hook", "method": "captured"},
+            "provenance": {"source": "cll", "author": "agent-runtime-hook", "method": "captured"},
         }
         append_jsonl(Path(self.config.data_root, "traces", "hook.jsonl"), trace)
 
@@ -100,9 +100,9 @@ class ClaudeCodeHarnessAdapter:
 
 
 def hook_capture_from_env() -> int:
-    """Entry used by hooks/claude_code/stop_capture.sh."""
+    """Entry used by hooks/generic/stop_capture.sh."""
     config = _load_config_from_env()
-    adapter = ClaudeCodeHarnessAdapter(config)
+    adapter = GenericHarnessAdapter(config)
     adapter.capture_stop(
         {
             "run_id": os.environ.get("CLL_RUN_ID", f"run_{utc_now()}"),

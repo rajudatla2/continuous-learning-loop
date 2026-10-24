@@ -1,7 +1,7 @@
 # CIP-generated governance policy. Company-specific; do not ship in reusable core.
 
 tenant_id: "acme"
-company_name: "Acme Co"
+company_name: "Acme"
 trust_tier: "strict"
 default_sensitivity: internal
 
@@ -79,35 +79,7 @@ source_grants:
       - "acme-product"
     write:
       - "acme-product"
-  codex:
-    read:
-      - "acme-eng"
-      - "acme-ops"
-      - "acme-support"
-      - "acme-product"
-    write: []
-  claude-code:
-    read:
-      - "acme-eng"
-      - "acme-ops"
-      - "acme-support"
-      - "acme-product"
-    write: []
-  grok:
-    read:
-      - "acme-eng"
-      - "acme-ops"
-      - "acme-support"
-      - "acme-product"
-    write: []
-  hermes:
-    read:
-      - "acme-eng"
-      - "acme-ops"
-      - "acme-support"
-      - "acme-product"
-    write: []
-  ops-agent:
+  machine-runtime:
     read:
       - "acme-eng"
       - "acme-ops"

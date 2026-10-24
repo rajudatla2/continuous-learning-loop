@@ -1,0 +1,24 @@
+{
+  "sprint": "cycle-1",
+  "evidence_files": {"verification.md": "filled-by-freeze"},
+  "learning_closeout": {
+    "work_order_ids": ["WORK-1"],
+    "worked": ["Describe the verified practice and evidence."],
+    "did_not_work": [],
+    "none_observed": "Explain when no failure was observed.",
+    "improve": [],
+    "prior_actions": [],
+    "lesson_candidates": [{
+      "candidate_id": "candidate-1",
+      "lesson": "Verify each acceptance criterion against recorded executable evidence.",
+      "lesson_class": "verification",
+      "polarity": "pattern",
+      "evidence_refs": ["verification.md"],
+      "scope": {"repo": "my-project", "paths": ["src/**"]},
+      "triggers_on": ["verification"],
+      "disposition": {"kind": "new", "related_lesson_ids": [], "note": "New scoped guidance."}
+    }],
+    "no_new_lesson": null,
+    "reviews": []
+  }
+}

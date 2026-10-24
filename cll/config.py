@@ -13,9 +13,11 @@ def repo_root() -> Path:
 
 
 def load_config(path: str | Path | None = None) -> CLLConfig:
-    base = repo_root()
+    base = Path.cwd()
+    if path is not None and not Path(path).expanduser().is_file():
+        raise ValueError("explicit CLL configuration does not exist")
     candidates: list[Path | None] = [
-        Path(path) if path else None,
+        Path(path).expanduser() if path else None,
         base / "config" / "cll.yaml",
         base / "config" / "cll.json",
     ]
@@ -27,7 +29,7 @@ def load_config(path: str | Path | None = None) -> CLLConfig:
             continue
         raw = _read_config_file(candidate)
         return CLLConfig.from_dict(raw, str(_config_base_dir(candidate, base)))
-    return CLLConfig.from_dict({}, str(base))
+    raise ValueError("CLL configuration is required; run cll init or pass --config")
 
 
 def _config_base_dir(path: Path, fallback: Path) -> Path:
@@ -49,12 +51,17 @@ def _read_config_file(path: Path) -> dict[str, Any]:
                 "YAML config requires optional dependency: pip install 'continuous-learning-loop[yaml]'"
             ) from exc
         loaded = yaml.safe_load(text)
-        return loaded if isinstance(loaded, dict) else {}
-    return json.loads(text)
+        if not isinstance(loaded, dict) or not loaded:
+            raise ValueError("CLL configuration must be a non-empty object")
+        return loaded
+    loaded = json.loads(text)
+    if not isinstance(loaded, dict) or not loaded:
+        raise ValueError("CLL configuration must be a non-empty object")
+    return loaded
 
 
 def write_example_config(dest: Path) -> None:
-    example = repo_root() / "config" / "cll.example.yaml"
+    example = Path(__file__).parent / "templates" / "cll.example.yaml"
     if example.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")

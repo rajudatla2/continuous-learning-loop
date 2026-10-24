@@ -213,6 +213,9 @@ class Lesson:
     expires_at: str | None
     suppressed: bool
     supersedes: list[str]
+    approval_disposition: str = ""
+    related_lessons: list[str] = field(default_factory=list)
+    approval: dict[str, Any] = field(default_factory=dict)
     cip_schema_version: str = CIP_SCHEMA_VERSION
     tenant_id: str = ""
     function: str = ""

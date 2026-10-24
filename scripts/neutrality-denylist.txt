@@ -1,0 +1,27 @@
+# Neutrality denylist — one extended-regex pattern per non-comment line.
+# check-neutrality.sh fails the build if any pattern matches anywhere in-tree
+# (excluding .git, .venv, the denylist files, and cip.config.yaml / .env).
+#
+# The patterns committed here are GENERIC samples and must NOT match this neutral
+# tree. Each adopter adds their own sensitive identifiers to a LOCAL, gitignored
+# file named  neutrality-denylist.local.txt , for example:
+#   - prior-vendor company and product names
+#   - your email domain(s), e.g.   yourco\.com
+#   - cloud account IDs, e.g.       [0-9]{12}
+#   - your ticket-key prefix, e.g.  ABC-[0-9]+
+#   - internal service / host names
+#
+# Sample generic patterns (safe placeholders that never appear in a neutral repo):
+examplecorp
+contoso
+
+# Product, organization, and model-vendor identifiers that do not belong in the
+# portable blueprint. Word boundaries avoid matching unrelated longer words.
+(^|[^[:alnum:]_])jira([^[:alnum:]_]|$)
+(^|[^[:alnum:]_])confluence([^[:alnum:]_]|$)
+(^|[^[:alnum:]_])bookmarked([^[:alnum:]_]|$)
+(^|[^[:alnum:]_])anthropic([^[:alnum:]_]|$)
+(^|[^[:alnum:]_])claude([^[:alnum:]_]|$)
+(^|[^[:alnum:]_])codex([^[:alnum:]_]|$)
+(^|[^[:alnum:]_])grok([^[:alnum:]_]|$)
+(^|[^[:alnum:]_])atlassian([^[:alnum:]_]|$)

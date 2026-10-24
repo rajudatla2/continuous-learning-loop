@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from cll.config import load_config, repo_root, write_example_config
+from cll.config import load_config, write_example_config
 from cll.publish import DEFAULT_PUBLISHER_TOKEN_ENV
 from cll.store import ensure_data_dirs
 
@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
 
     reflect_p = sub.add_parser("reflect", help="Distill lessons from verdicts")
     reflect_p.add_argument("--manual", action="store_true", help="Force manual distiller")
-    reflect_p.add_argument("--provider", choices=["manual", "claude"], help="Reflection backend override")
+    reflect_p.add_argument("--provider", choices=["manual"], help="Reflection backend override")
     reflect_p.add_argument("--list-triage", action="store_true", help="List unknown failure_cause verdicts")
 
     eval_p = sub.add_parser("eval-freeze", help="Freeze eval replay suite from verdict history")
@@ -89,11 +89,35 @@ def main(argv: list[str] | None = None) -> int:
         help="Environment variable containing the publisher bearer token",
     )
 
+    freeze_p = sub.add_parser("freeze-consensus", help="Freeze evidence and payload, clearing stale reviews")
+    freeze_p.add_argument("--manifest", required=True)
+    consensus_p = sub.add_parser("promote-consensus", help="Validate frozen reviews, promote and verify GBrain readback")
+    consensus_p.add_argument("--manifest", required=True)
+    consensus_p.add_argument("--dry-run", action="store_true")
+    consensus_p.add_argument("--mcp-url")
+    consensus_p.add_argument("--token-env", default=DEFAULT_PUBLISHER_TOKEN_ENV)
     args = parser.parse_args(argv)
-    config = load_config(args.config)
-
     if args.command == "init":
         return cmd_init(force=args.force)
+    try:
+        config = load_config(args.config)
+    except (ValueError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.command == "freeze-consensus":
+        from cll.consensus import freeze_manifest
+        print(json.dumps(freeze_manifest(args.manifest), indent=2))
+        return 0
+    if args.command == "promote-consensus":
+        from cll.consensus import promote_consensus
+        try:
+            result = promote_consensus(config, manifest_path=args.manifest, dry_run=args.dry_run,
+                                       mcp_url=args.mcp_url, token_env=args.token_env)
+            print(json.dumps(result, indent=2))
+            return 0 if result["status"] in {"DRY_RUN", "PUBLISHED", "NO_NEW_CURRENT_LESSONS"} else 1
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
     if args.command == "seed":
         return cmd_seed(config, args.paths)
     if args.command == "ingest-packets":
@@ -148,18 +172,18 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def cmd_init(*, force: bool) -> int:
-    dest = repo_root() / "config" / "cll.yaml"
+    dest = Path.cwd() / "config" / "cll.yaml"
     if dest.exists() and not force:
         print(f"Config already exists: {dest} (use --force to overwrite)")
         return 0
     write_example_config(dest)
-    ensure_data_dirs(str(repo_root() / "data"))
+    ensure_data_dirs(str(Path.cwd() / "data"))
     print(f"Wrote {dest}")
     print("Next:")
     print("  1. Edit config/cll.yaml for your project paths")
     print("  2. cll seed <your-lesson-docs>")
     print("  3. cll ingest-packets --dry-run")
-    print("  4. cll retrieve --paths <files> --output <story>/retrieved-lessons.md")
+    print("  4. cll retrieve --paths <files> --tags <task> --output <story>/retrieved-lessons.md")
     print("  5. cll reflect --manual")
     return 0
 
@@ -195,12 +219,15 @@ def cmd_retrieve(
 ) -> int:
     from cll.retrieve import format_retrieved_lessons, retrieve_lessons, write_retrieved_lessons
 
+    if not any(p.strip() for p in paths) or not any(t.strip() for t in tags):
+        print("retrieval requires non-empty --paths and --tags", file=sys.stderr)
+        return 2
     lessons = retrieve_lessons(config, paths=paths, tags=tags, include_proposed=include_proposed)
     if output:
         write_retrieved_lessons(config, output, paths=paths, tags=tags, include_proposed=include_proposed)
         print(f"Wrote {len(lessons)} lessons to {output}")
     else:
-        print(format_retrieved_lessons(lessons))
+        print(format_retrieved_lessons(lessons, paths=paths, tags=tags))
     return 0
 
 
@@ -285,7 +312,8 @@ def cmd_doctor(config) -> int:
         issues.append(f"project_root does not exist: {config.project_root}")
     if config.orchestration_root and not Path(config.orchestration_root).exists():
         issues.append(f"orchestration_root does not exist: {config.orchestration_root}")
-    ensure_data_dirs(config.data_root)
+    from cll.store import lesson_lifecycle, load_lessons
+    issues.extend(lesson_lifecycle(load_lessons(config.data_root))["issues"])
     for sub in ("traces", "verdicts", "lessons", "evals"):
         if not Path(config.data_root, sub).exists():
             issues.append(f"missing data dir: {config.data_root}/{sub}")
