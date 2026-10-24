@@ -826,7 +826,8 @@ def _publisher_for_identity(
 
 
 def _publisher_from_env(expected_client_name: str, *, mcp_url: str | None, token_env: str) -> McpHttpPublisher:
-    endpoint = (mcp_url or os.environ.get(DEFAULT_MCP_URL_ENV, "")).strip()
+    identity_url_env = "GBRAIN_MCP_URL_" + re.sub(r"[^A-Za-z0-9_]", "_", expected_client_name).strip("_")
+    endpoint = (mcp_url or os.environ.get(identity_url_env) or os.environ.get(DEFAULT_MCP_URL_ENV, "")).strip()
     from urllib.parse import urlsplit
     parsed = urlsplit(endpoint)
     if parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1"} and parsed.path == "/mcp" and not parsed.username and not parsed.query and not parsed.fragment:
@@ -846,7 +847,6 @@ def _publisher_from_env(expected_client_name: str, *, mcp_url: str | None, token
         raise PublishError(
             f"none of {checked_envs} is set; cannot publish as {expected_client_name!r}"
         )
-    endpoint = (mcp_url or os.environ.get(DEFAULT_MCP_URL_ENV, "")).strip()
     if not endpoint:
         raise PublishError(f"--mcp-url or {DEFAULT_MCP_URL_ENV} is required")
     return McpHttpPublisher(url=endpoint, token=token)

@@ -181,3 +181,11 @@ def test_real_publisher_checks_actor_and_source_before_write(monkeypatch):
         _verify_source(p, 'another-source')
     with pytest.raises(PublishError):
         p.verify_identity('different-actor')
+
+
+def test_curated_sources_select_their_own_proxy_without_model_logins(monkeypatch):
+    monkeypatch.setenv('GBRAIN_MCP_URL', 'http://127.0.0.1:8877/mcp')
+    monkeypatch.setenv('GBRAIN_MCP_URL_acme_ops_curator', 'http://127.0.0.1:8879/mcp')
+    publisher = _publisher_from_env('acme-ops-curator', mcp_url=None, token_env='UNSET')
+    assert publisher.url == 'http://127.0.0.1:8879/mcp'
+    assert publisher.token == ''

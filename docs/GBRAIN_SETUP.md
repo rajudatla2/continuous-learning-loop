@@ -68,3 +68,10 @@ identity, scopes and configuration checksums only.
 The CLL repository does not deploy a GBrain service or implement cloud workload
 verification. Those are installation dependencies. The platform's reference
 in-process brain is a development fixture, not the central GBrain server.
+
+For several curated sources, the trusted publisher runner can set nonsecret
+`GBRAIN_MCP_URL_<publisher_identity>` variables (replace punctuation in the
+identity with underscores). Each points to the corresponding protected curator
+endpoint. An explicit `--mcp-url` overrides that selection. This is separation of
+curated-source authority, not separate authentication for individual models;
+all ordinary models still use the one machine endpoint.
